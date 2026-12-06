@@ -1,0 +1,974 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Edit3,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  EXPENSE_CATEGORIES,
+  ExpenseNecessity,
+  FIXED_COMMITMENT_CATEGORIES,
+  FixedCommitment,
+  IncomeEntry,
+  VariableExpense,
+} from '../types';
+import {
+  formatJalaliDate,
+  getCommitmentAlertState,
+  getTodayISO,
+} from '../utils/dateUtils';
+import { formatCurrency, generateId } from '../utils/formatters';
+
+interface FinanceManagerProps {
+  incomes: IncomeEntry[];
+  fixedCommitments: FixedCommitment[];
+  variableExpenses: VariableExpense[];
+  onSaveIncome: (income: IncomeEntry) => void;
+  onDeleteIncome: (id: string) => void;
+  onSaveFixed: (commitment: FixedCommitment) => void;
+  onDeleteFixed: (id: string) => void;
+  onToggleFixedPaid: (id: string) => void;
+  onSaveVariable: (expense: VariableExpense) => void;
+  onDeleteVariable: (id: string) => void;
+}
+
+type FinanceSubTab = 'variable' | 'fixed' | 'income';
+
+export const FinanceManager: React.FC<FinanceManagerProps> = ({
+  incomes,
+  fixedCommitments,
+  variableExpenses,
+  onSaveIncome,
+  onDeleteIncome,
+  onSaveFixed,
+  onDeleteFixed,
+  onToggleFixedPaid,
+  onSaveVariable,
+  onDeleteVariable,
+}) => {
+  const [subTab, setSubTab] = useState<FinanceSubTab>('variable');
+  const [showForm, setShowForm] = useState(false);
+
+  // Filters for variable expenses
+  const [necessityFilter, setNecessityFilter] = useState<'all' | ExpenseNecessity>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Income Form State
+  const [editingIncome, setEditingIncome] = useState<IncomeEntry | null>(null);
+  const [incSource, setIncSource] = useState('');
+  const [incAmount, setIncAmount] = useState('');
+  const [incDate, setIncDate] = useState(getTodayISO());
+  const [incDesc, setIncDesc] = useState('');
+
+  // Fixed Form State
+  const [editingFixed, setEditingFixed] = useState<FixedCommitment | null>(null);
+  const [fixTitle, setFixTitle] = useState('');
+  const [fixAmount, setFixAmount] = useState('');
+  const [fixDueDay, setFixDueDay] = useState(1);
+  const [fixCategory, setFixCategory] = useState<string>(FIXED_COMMITMENT_CATEGORIES[0]);
+  const [fixStatus, setFixStatus] = useState<'paid' | 'pending'>('pending');
+  const [fixNotes, setFixNotes] = useState('');
+
+  // Variable Expense Form State
+  const [editingVar, setEditingVar] = useState<VariableExpense | null>(null);
+  const [varTitle, setVarTitle] = useState('');
+  const [varAmount, setVarAmount] = useState('');
+  const [varDate, setVarDate] = useState(getTodayISO());
+  const [varCategory, setVarCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [varNecessity, setVarNecessity] = useState<ExpenseNecessity>('essential');
+  const [varDesc, setVarDesc] = useState('');
+
+  const today = getTodayISO();
+
+  const totalIncome = incomes.reduce((s, i) => s + i.amount, 0);
+  const totalFixedPaid = fixedCommitments
+    .filter((f) => f.status === 'paid')
+    .reduce((s, f) => s + f.amount, 0);
+  const totalFixedPending = fixedCommitments
+    .filter((f) => f.status === 'pending')
+    .reduce((s, f) => s + f.amount, 0);
+  const totalVariable = variableExpenses.reduce((s, e) => s + e.amount, 0);
+  const cashBalance = totalIncome - totalFixedPaid - totalVariable;
+
+  const commitmentAlerts = fixedCommitments
+    .map((c) => ({ c, alert: getCommitmentAlertState(c, today) }))
+    .filter(
+      (x) =>
+        x.alert.severity === 'overdue' ||
+        x.alert.severity === 'due_today' ||
+        x.alert.severity === 'due_soon'
+    );
+
+  const openNewForm = () => {
+    setEditingIncome(null);
+    setEditingFixed(null);
+    setEditingVar(null);
+
+    setIncSource('');
+    setIncAmount('');
+    setIncDate(today);
+    setIncDesc('');
+
+    setFixTitle('');
+    setFixAmount('');
+    setFixDueDay(5);
+    setFixCategory(FIXED_COMMITMENT_CATEGORIES[0]);
+    setFixStatus('pending');
+    setFixNotes('');
+
+    setVarTitle('');
+    setVarAmount('');
+    setVarDate(today);
+    setVarCategory(EXPENSE_CATEGORIES[0]);
+    setVarNecessity('essential');
+    setVarDesc('');
+
+    setShowForm(true);
+  };
+
+  const handleEditIncome = (item: IncomeEntry) => {
+    setSubTab('income');
+    setEditingIncome(item);
+    setIncSource(item.source);
+    setIncAmount(String(item.amount));
+    setIncDate(item.date);
+    setIncDesc(item.description);
+    setShowForm(true);
+  };
+
+  const handleEditFixed = (item: FixedCommitment) => {
+    setSubTab('fixed');
+    setEditingFixed(item);
+    setFixTitle(item.title);
+    setFixAmount(String(item.amount));
+    setFixDueDay(item.dueDay);
+    setFixCategory(item.category);
+    setFixStatus(item.status);
+    setFixNotes(item.notes ?? '');
+    setShowForm(true);
+  };
+
+  const handleEditVar = (item: VariableExpense) => {
+    setSubTab('variable');
+    setEditingVar(item);
+    setVarTitle(item.title);
+    setVarAmount(String(item.amount));
+    setVarDate(item.date);
+    setVarCategory(item.category);
+    setVarNecessity(item.necessity);
+    setVarDesc(item.description ?? '');
+    setShowForm(true);
+  };
+
+  const submitIncome = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(incAmount);
+    if (!incSource.trim() || !amount || amount <= 0) return;
+    onSaveIncome({
+      id: editingIncome ? editingIncome.id : generateId('inc'),
+      source: incSource.trim(),
+      amount,
+      date: incDate || today,
+      description: incDesc.trim(),
+    });
+    setShowForm(false);
+    setEditingIncome(null);
+  };
+
+  const submitFixed = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(fixAmount);
+    if (!fixTitle.trim() || !amount || amount <= 0) return;
+    onSaveFixed({
+      id: editingFixed ? editingFixed.id : generateId('fix'),
+      title: fixTitle.trim(),
+      amount,
+      dueDay: Math.max(1, Math.min(31, Number(fixDueDay) || 1)),
+      category: fixCategory,
+      status: fixStatus,
+      lastPaidDate: fixStatus === 'paid' ? today : undefined,
+      notes: fixNotes.trim() || undefined,
+    });
+    setShowForm(false);
+    setEditingFixed(null);
+  };
+
+  const submitVariable = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(varAmount);
+    if (!varTitle.trim() || !amount || amount <= 0) return;
+    onSaveVariable({
+      id: editingVar ? editingVar.id : generateId('exp'),
+      title: varTitle.trim(),
+      amount,
+      date: varDate || today,
+      category: varCategory,
+      necessity: varNecessity,
+      description: varDesc.trim() || undefined,
+    });
+    setShowForm(false);
+    setEditingVar(null);
+  };
+
+  const filteredVariable = variableExpenses
+    .filter((e) => {
+      if (necessityFilter !== 'all' && e.necessity !== necessityFilter) return false;
+      if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          e.title.toLowerCase().includes(q) ||
+          e.category.toLowerCase().includes(q) ||
+          (e.description ?? '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            مدیریت مالی هوشمند
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            ثبت ورودی‌ها، پایش اقساط و تعهدات ثابت با یادآور سررسید، و تفکیک هزینه‌های ضروری و اختیاری
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openNewForm}
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+        >
+          <Plus className="h-4 w-4" />
+          {subTab === 'income'
+            ? 'ثبت درآمد جدید'
+            : subTab === 'fixed'
+            ? 'ثبت قسط / تعهد ثابت'
+            : 'ثبت هزینه غیرثابت'}
+        </button>
+      </div>
+
+      {/* 4 Financial Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <span className="text-xs text-slate-500 dark:text-slate-400">مانده نقدینگی</span>
+          <div
+            className={`mt-1.5 text-xl font-bold tabular-nums ${
+              cashBalance >= 0
+                ? 'text-slate-900 dark:text-white'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatCurrency(cashBalance)}
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <span className="text-xs text-slate-500 dark:text-slate-400">مجموع ورودی‌ها (درآمد)</span>
+          <div className="mt-1.5 text-xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {formatCurrency(totalIncome)}
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <span className="text-xs text-slate-500 dark:text-slate-400">تعهدات ثابت (مانده / کل)</span>
+          <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+            {formatCurrency(totalFixedPending)}
+          </div>
+          <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+            پرداخت‌شده: {formatCurrency(totalFixedPaid)}
+          </span>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <span className="text-xs text-slate-500 dark:text-slate-400">مجموع هزینه‌های متغیر</span>
+          <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+            {formatCurrency(totalVariable)}
+          </div>
+        </div>
+      </div>
+
+      {/* Urgent Commitment Alert Strip */}
+      {commitmentAlerts.length > 0 && (
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3 sm:flex-row sm:items-center dark:border-amber-900/60 dark:bg-amber-950/30">
+          <div className="flex items-center gap-2.5 text-sm text-amber-900 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>{commitmentAlerts.length.toLocaleString('fa-IR')} تعهد ثابت</strong> معوق یا
+              نزدیک به سررسید دارید:{' '}
+              {commitmentAlerts.map((x) => x.c.title).join('، ')}
+            </span>
+          </div>
+          {subTab !== 'fixed' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('fixed')}
+              className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 underline dark:text-amber-300"
+            >
+              مشاهده و پرداخت
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('variable');
+            setShowForm(false);
+          }}
+          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            subTab === 'variable'
+              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+          }`}
+        >
+          خروجی‌های متغیر ({variableExpenses.length.toLocaleString('fa-IR')})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('fixed');
+            setShowForm(false);
+          }}
+          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            subTab === 'fixed'
+              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+          }`}
+        >
+          اقساط و خروجی‌های ثابت ({fixedCommitments.length.toLocaleString('fa-IR')})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('income');
+            setShowForm(false);
+          }}
+          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+            subTab === 'income'
+              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+          }`}
+        >
+          ورودی‌ها و درآمدها ({incomes.length.toLocaleString('fa-IR')})
+        </button>
+      </div>
+
+      {/* Dynamic Add / Edit Form */}
+      {showForm && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {subTab === 'income'
+                ? editingIncome
+                  ? 'ویرایش درآمد'
+                  : 'ثبت ورودی (درآمد) جدید'
+                : subTab === 'fixed'
+                ? editingFixed
+                  ? 'ویرایش تعهد ثابت'
+                  : 'ثبت قسط یا تعهد ثابت ماهانه'
+                : editingVar
+                ? 'ویرایش هزینه غیرثابت'
+                : 'ثبت هزینه غیرثابت جدید'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          {subTab === 'income' && (
+            <form onSubmit={submitIncome} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  منبع درآمد *
+                </label>
+                <input
+                  type="text"
+                  value={incSource}
+                  onChange={(e) => setIncSource(e.target.value)}
+                  placeholder="مثلاً: حقوق، پروژه، کمک‌هزینه"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  مبلغ (تومان) *
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  value={incAmount}
+                  onChange={(e) => setIncAmount(e.target.value)}
+                  placeholder="مثلاً: 15000000"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  تاریخ ({formatJalaliDate(incDate)})
+                </label>
+                <input
+                  type="date"
+                  value={incDate}
+                  onChange={(e) => setIncDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  توضیحات
+                </label>
+                <input
+                  type="text"
+                  value={incDesc}
+                  onChange={(e) => setIncDesc(e.target.value)}
+                  placeholder="توضیحات اختیاری..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 md:col-span-3">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                >
+                  {editingIncome ? 'ذخیره تغییرات' : 'ثبت درآمد'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {subTab === 'fixed' && (
+            <form onSubmit={submitFixed} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  عنوان تعهد / قسط *
+                </label>
+                <input
+                  type="text"
+                  value={fixTitle}
+                  onChange={(e) => setFixTitle(e.target.value)}
+                  placeholder="مثلاً: قسط وام مسکن، اجاره، اینترنت"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  مبلغ ماهانه (تومان) *
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  value={fixAmount}
+                  onChange={(e) => setFixAmount(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  روز سررسید در ماه شمسی (۱ تا ۳۱)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={fixDueDay}
+                  onChange={(e) => setFixDueDay(Number(e.target.value))}
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  دسته‌بندی
+                </label>
+                <select
+                  value={fixCategory}
+                  onChange={(e) => setFixCategory(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {FIXED_COMMITMENT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  وضعیت دوره جاری
+                </label>
+                <select
+                  value={fixStatus}
+                  onChange={(e) => setFixStatus(e.target.value as 'paid' | 'pending')}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="pending">در انتظار پرداخت</option>
+                  <option value="paid">پرداخت‌شده</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  یادداشت (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={fixNotes}
+                  onChange={(e) => setFixNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 md:col-span-3">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  {editingFixed ? 'ذخیره تغییرات' : 'ثبت تعهد ثابت'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {subTab === 'variable' && (
+            <form onSubmit={submitVariable} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  عنوان هزینه *
+                </label>
+                <input
+                  type="text"
+                  value={varTitle}
+                  onChange={(e) => setVarTitle(e.target.value)}
+                  placeholder="مثلاً: خرید سوپرمارکت، اسنپ، کتاب"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  مبلغ (تومان) *
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  value={varAmount}
+                  onChange={(e) => setVarAmount(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  تاریخ ({formatJalaliDate(varDate)})
+                </label>
+                <input
+                  type="date"
+                  value={varDate}
+                  onChange={(e) => setVarDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  دسته‌بندی موضوعی
+                </label>
+                <select
+                  value={varCategory}
+                  onChange={(e) => setVarCategory(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  نوع هزینه *
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVarNecessity('essential')}
+                    className={`rounded-lg border py-2 text-xs font-bold transition-colors ${
+                      varNecessity === 'essential'
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    ضروری
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVarNecessity('discretionary')}
+                    className={`rounded-lg border py-2 text-xs font-bold transition-colors ${
+                      varNecessity === 'discretionary'
+                        ? 'border-amber-600 bg-amber-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    اختیاری
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  توضیحات (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={varDesc}
+                  onChange={(e) => setVarDesc(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 md:col-span-3">
+                <button
+                  type="button"
+                  onClick={() => setShowForm(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  {editingVar ? 'ذخیره تغییرات' : 'ثبت هزینه'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* TAB 1: VARIABLE EXPENSES */}
+      {subTab === 'variable' && (
+        <div className="space-y-4">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:flex-row md:items-center dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'همه هزینه‌ها' },
+                  { id: 'essential', label: 'فقط ضروری' },
+                  { id: 'discretionary', label: 'فقط اختیاری' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setNecessityFilter(opt.id)}
+                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    necessityFilter === opt.id
+                      ? 'bg-slate-900 text-white dark:bg-blue-600'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="all">همه دسته‌بندی‌ها</option>
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="جستجو..."
+                  className="w-48 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            {filteredVariable.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                هزینه‌ای با این مشخصات ثبت نشده است.
+              </div>
+            ) : (
+              <table className="w-full text-right text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                  <tr>
+                    <th className="px-4 py-3">عنوان هزینه</th>
+                    <th className="px-4 py-3">دسته‌بندی</th>
+                    <th className="px-4 py-3">نوع</th>
+                    <th className="px-4 py-3">تاریخ</th>
+                    <th className="px-4 py-3 text-left">مبلغ</th>
+                    <th className="px-4 py-3 text-left">عملیات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredVariable.map((exp) => (
+                    <tr key={exp.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {exp.title}
+                        </div>
+                        {exp.description && (
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
+                            {exp.description}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        {exp.category}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-semibold">
+                        <span
+                          className={
+                            exp.necessity === 'essential'
+                              ? 'text-blue-700 dark:text-blue-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }
+                        >
+                          {exp.necessity === 'essential' ? 'ضروری' : 'اختیاری'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                        {formatJalaliDate(exp.date)}
+                      </td>
+                      <td className="px-4 py-3 text-left font-bold text-slate-900 tabular-nums dark:text-white">
+                        {formatCurrency(exp.amount)}
+                      </td>
+                      <td className="px-4 py-3 text-left">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleEditVar(exp)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+                            aria-label="ویرایش"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteVariable(exp.id)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                            aria-label="حذف"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: FIXED COMMITMENTS & INSTALLMENT REMINDERS */}
+      {subTab === 'fixed' && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          {fixedCommitments.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              قسط یا تعهد ثابتی ثبت نشده است.
+            </div>
+          ) : (
+            <table className="w-full text-right text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                <tr>
+                  <th className="px-4 py-3">عنوان تعهد / قسط</th>
+                  <th className="px-4 py-3">دسته‌بندی</th>
+                  <th className="px-4 py-3">سررسید ماهانه</th>
+                  <th className="px-4 py-3">وضعیت و یادآور</th>
+                  <th className="px-4 py-3 text-left">مبلغ</th>
+                  <th className="px-4 py-3 text-left">عملیات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {fixedCommitments.map((item) => {
+                  const alert = getCommitmentAlertState(item, today);
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {item.title}
+                        </div>
+                        {item.notes && (
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
+                            {item.notes}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        {item.category}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 tabular-nums dark:text-slate-300">
+                        روز {item.dueDay.toLocaleString('fa-IR')} هر ماه
+                      </td>
+                      <td className="px-4 py-3 text-xs font-semibold">
+                        <span
+                          className={
+                            alert.severity === 'paid'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : alert.severity === 'overdue'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : alert.severity === 'due_today' || alert.severity === 'due_soon'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }
+                        >
+                          {alert.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-left font-bold text-slate-900 tabular-nums dark:text-white">
+                        {formatCurrency(item.amount)}
+                      </td>
+                      <td className="px-4 py-3 text-left">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onToggleFixedPaid(item.id)}
+                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                              item.status === 'paid'
+                                ? 'border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {item.status === 'paid' ? 'لغو پرداخت' : 'ثبت پرداخت'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEditFixed(item)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+                            aria-label="ویرایش"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteFixed(item.id)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                            aria-label="حذف"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: INCOMES */}
+      {subTab === 'income' && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          {incomes.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              هنوز درآمدی ثبت نشده است.
+            </div>
+          ) : (
+            <table className="w-full text-right text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                <tr>
+                  <th className="px-4 py-3">منبع درآمد</th>
+                  <th className="px-4 py-3">توضیحات</th>
+                  <th className="px-4 py-3">تاریخ</th>
+                  <th className="px-4 py-3 text-left">مبلغ</th>
+                  <th className="px-4 py-3 text-left">عملیات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {[...incomes]
+                  .sort((a, b) => b.date.localeCompare(a.date))
+                  .map((inc) => (
+                    <tr key={inc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                        {inc.source}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                        {inc.description || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                        {formatJalaliDate(inc.date)}
+                      </td>
+                      <td className="px-4 py-3 text-left font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                        {formatCurrency(inc.amount)}
+                      </td>
+                      <td className="px-4 py-3 text-left">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleEditIncome(inc)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+                            aria-label="ویرایش"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteIncome(inc.id)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                            aria-label="حذف"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,606 @@
+import React, { useState } from 'react';
+import {
+  CalendarPlus,
+  Check,
+  Edit3,
+  FolderPlus,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DomainCategory,
+  TaskItem,
+  TaskPriority,
+  TaskStatus,
+} from '../types';
+import { formatJalaliDate, getTodayISO } from '../utils/dateUtils';
+import { generateId } from '../utils/formatters';
+
+interface TasksManagerProps {
+  domains: DomainCategory[];
+  tasks: TaskItem[];
+  onAddDomain: (domain: DomainCategory) => void;
+  onUpdateDomain: (domain: DomainCategory) => void;
+  onDeleteDomain: (id: string) => void;
+  onSaveTask: (task: TaskItem) => void;
+  onDeleteTask: (id: string) => void;
+  onSendTaskToTodayPlanner: (task: TaskItem) => void;
+}
+
+const DOMAIN_COLORS: Array<{ id: DomainCategory['color']; label: string }> = [
+  { id: 'blue', label: 'آبی' },
+  { id: 'amber', label: 'کهربایی' },
+  { id: 'emerald', label: 'سبز' },
+  { id: 'violet', label: 'بنفش' },
+  { id: 'rose', label: 'سرخ' },
+  { id: 'slate', label: 'خاکستری' },
+];
+
+export const TasksManager: React.FC<TasksManagerProps> = ({
+  domains,
+  tasks,
+  onAddDomain,
+  onDeleteDomain,
+  onSaveTask,
+  onDeleteTask,
+  onSendTaskToTodayPlanner,
+}) => {
+  const [selectedDomain, setSelectedDomain] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<'all' | TaskStatus>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showDomainPanel, setShowDomainPanel] = useState(false);
+  const [newDomainName, setNewDomainName] = useState('');
+  const [newDomainColor, setNewDomainColor] = useState<DomainCategory['color']>('violet');
+
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [showTaskForm, setShowTaskForm] = useState(false);
+
+  // Task form state
+  const [title, setTitle] = useState('');
+  const [domainId, setDomainId] = useState(domains[0]?.id ?? 'academic');
+  const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [status, setStatus] = useState<TaskStatus>('pending');
+  const [dueDate, setDueDate] = useState(getTodayISO());
+  const [deliverable, setDeliverable] = useState('');
+  const [notes, setNotes] = useState('');
+  const [sentNoticeId, setSentNoticeId] = useState<string | null>(null);
+
+  const domainMap = new Map(domains.map((d) => [d.id, d]));
+
+  const openNewForm = () => {
+    setEditingTask(null);
+    setTitle('');
+    setDomainId(selectedDomain !== 'all' ? selectedDomain : domains[0]?.id ?? 'academic');
+    setPriority('medium');
+    setStatus('pending');
+    setDueDate(getTodayISO());
+    setDeliverable('');
+    setNotes('');
+    setShowTaskForm(true);
+  };
+
+  const openEditForm = (task: TaskItem) => {
+    setEditingTask(task);
+    setTitle(task.title);
+    setDomainId(task.domainId);
+    setPriority(task.priority);
+    setStatus(task.status);
+    setDueDate(task.dueDate);
+    setDeliverable(task.deliverable);
+    setNotes(task.notes ?? '');
+    setShowTaskForm(true);
+  };
+
+  const handleTaskSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !deliverable.trim()) return;
+    const item: TaskItem = {
+      id: editingTask ? editingTask.id : generateId('tsk'),
+      title: title.trim(),
+      domainId,
+      priority,
+      status,
+      dueDate: dueDate || getTodayISO(),
+      deliverable: deliverable.trim(),
+      notes: notes.trim() || undefined,
+      createdAt: editingTask ? editingTask.createdAt : getTodayISO(),
+    };
+    onSaveTask(item);
+    setShowTaskForm(false);
+    setEditingTask(null);
+  };
+
+  const handleAddDomainSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDomainName.trim()) return;
+    onAddDomain({
+      id: generateId('dom'),
+      name: newDomainName.trim(),
+      color: newDomainColor,
+    });
+    setNewDomainName('');
+  };
+
+  const cycleStatus = (task: TaskItem) => {
+    const next: Record<TaskStatus, TaskStatus> = {
+      pending: 'in_progress',
+      in_progress: 'completed',
+      completed: 'pending',
+    };
+    onSaveTask({ ...task, status: next[task.status] });
+  };
+
+  const filteredTasks = tasks
+    .filter((t) => {
+      if (selectedDomain !== 'all' && t.domainId !== selectedDomain) return false;
+      if (selectedStatus !== 'all' && t.status !== selectedStatus) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          t.title.toLowerCase().includes(q) ||
+          t.deliverable.toLowerCase().includes(q) ||
+          (t.notes ?? '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.status === 'completed' && b.status !== 'completed') return 1;
+      if (a.status !== 'completed' && b.status === 'completed') return -1;
+      const pWeight = { high: 0, medium: 1, low: 2 };
+      if (pWeight[a.priority] !== pWeight[b.priority]) {
+        return pWeight[a.priority] - pWeight[b.priority];
+      }
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Controls */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            مدیریت تحصیلی، کاری و زندگی
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            ثبت اهداف و وظایف با خروجی (Deliverable) مشخص و زمان‌بندی در حوزه‌های مختلف زندگی
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowDomainPanel((v) => !v)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <FolderPlus className="h-4 w-4" />
+            مدیریت حوزه‌ها ({domains.length.toLocaleString('fa-IR')})
+          </button>
+
+          <button
+            type="button"
+            onClick={openNewForm}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            ثبت وظیفه / هدف جدید
+          </button>
+        </div>
+      </div>
+
+      {/* Domain Management Panel */}
+      {showDomainPanel && (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              دسته‌بندی حوزه‌ها (تحصیلی، کاری، زندگی و موارد سفارشی)
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowDomainPanel(false)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            {domains.map((dom) => (
+              <div
+                key={dom.id}
+                className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700"
+              >
+                <span className="font-medium text-slate-800 dark:text-slate-200">{dom.name}</span>
+                {!dom.isDefault && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteDomain(dom.id)}
+                    className="text-slate-400 hover:text-rose-600"
+                    title="حذف حوزه"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddDomainSubmit} className="mt-4 flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                نام حوزه جدید
+              </label>
+              <input
+                type="text"
+                value={newDomainName}
+                onChange={(e) => setNewDomainName(e.target.value)}
+                placeholder="مثلاً: پژوهش، مهارت‌آموزی، خانواده"
+                className="mt-1 w-60 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                رنگ شاخص
+              </label>
+              <select
+                value={newDomainColor}
+                onChange={(e) => setNewDomainColor(e.target.value as DomainCategory['color'])}
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                {DOMAIN_COLORS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+            >
+              افزودن حوزه
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* Add / Edit Task Form */}
+      {showTaskForm && (
+        <form
+          onSubmit={handleTaskSubmit}
+          className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {editingTask ? 'ویرایش وظیفه / هدف' : 'ثبت وظیفه و خروجی جدید'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowTaskForm(false)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                عنوان وظیفه یا پروژه *
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="مثلاً: تکمیل فصل دوم پایان‌نامه"
+                required
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                حوزه *
+              </label>
+              <select
+                value={domainId}
+                onChange={(e) => setDomainId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                {domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                خروجی یا تحویل‌دادنی مشخص (Deliverable) *
+              </label>
+              <input
+                type="text"
+                value={deliverable}
+                onChange={(e) => setDeliverable(e.target.value)}
+                placeholder="مثلاً: فایل PDF تاییدشده، کامیت نسخه ۱.۲، رزرو نهایی"
+                required
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                ددلاین / تاریخ ({formatJalaliDate(dueDate)})
+              </label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                اولویت
+              </label>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="high">بالا</option>
+                <option value="medium">متوسط</option>
+                <option value="low">پایین</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                وضعیت فعلی
+              </label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as TaskStatus)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="pending">در انتظار</option>
+                <option value="in_progress">در حال انجام</option>
+                <option value="completed">تکمیل‌شده</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                یادداشت تکمیلی (اختیاری)
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="توضیحات کوتاه..."
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowTaskForm(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              انصراف
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {editingTask ? 'ذخیره تغییرات' : 'ثبت وظیفه'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter Toolbar */}
+      <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:flex-row md:items-center dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedDomain('all')}
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              selectedDomain === 'all'
+                ? 'bg-slate-900 text-white dark:bg-blue-600'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            همه حوزه‌ها
+          </button>
+          {domains.map((dom) => (
+            <button
+              key={dom.id}
+              type="button"
+              onClick={() => setSelectedDomain(dom.id)}
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                selectedDomain === dom.id
+                  ? 'bg-slate-900 text-white dark:bg-blue-600'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {dom.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value as 'all' | TaskStatus)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            aria-label="فیلتر وضعیت"
+          >
+            <option value="all">همه وضعیت‌ها</option>
+            <option value="pending">در انتظار</option>
+            <option value="in_progress">در حال انجام</option>
+            <option value="completed">تکمیل‌شده</option>
+          </select>
+
+          <div className="relative flex-1 sm:flex-initial">
+            <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="جستجو در عنوان یا خروجی..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-none sm:w-56 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Tasks List */}
+      {filteredTasks.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            هیچ وظیفه‌ای مطابق فیلتر انتخاب‌شده یافت نشد.
+          </p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            یک هدف یا وظیفه جدید با خروجی مشخص ثبت کنید تا در برنامه‌ریزی روزانه از آن استفاده کنید.
+          </p>
+          <button
+            type="button"
+            onClick={openNewForm}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            ثبت اولین وظیفه
+          </button>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {filteredTasks.map((task) => {
+              const dom = domainMap.get(task.domainId);
+              const isCompleted = task.status === 'completed';
+
+              return (
+                <div
+                  key={task.id}
+                  className="flex flex-col justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center dark:hover:bg-slate-800/30"
+                >
+                  <div className="flex items-start gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => cycleStatus(task)}
+                      title="تغییر وضعیت وظیفه"
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                        isCompleted
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : task.status === 'in_progress'
+                          ? 'border-blue-600 bg-blue-50 text-blue-600 dark:bg-blue-950'
+                          : 'border-slate-300 bg-white text-transparent hover:border-slate-400 dark:border-slate-600 dark:bg-slate-800'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+
+                    <div>
+                      <h3
+                        className={`text-sm font-bold ${
+                          isCompleted
+                            ? 'text-slate-400 line-through dark:text-slate-500'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {task.title}
+                      </h3>
+
+                      <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        خروجی مشخص: {task.deliverable}
+                      </p>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <span>{dom?.name ?? 'سایر'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            task.priority === 'high'
+                              ? 'font-semibold text-rose-600 dark:text-rose-400'
+                              : task.priority === 'medium'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : ''
+                          }
+                        >
+                          اولویت{' '}
+                          {task.priority === 'high'
+                            ? 'بالا'
+                            : task.priority === 'medium'
+                            ? 'متوسط'
+                            : 'پایین'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {task.status === 'completed'
+                            ? 'تکمیل‌شده'
+                            : task.status === 'in_progress'
+                            ? 'در حال انجام'
+                            : 'در انتظار'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>ددلاین: {formatJalaliDate(task.dueDate)}</span>
+                      </div>
+
+                      {task.notes && (
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          یادداشت: {task.notes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                    {!isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSendTaskToTodayPlanner(task);
+                          setSentNoticeId(task.id);
+                          setTimeout(() => setSentNoticeId(null), 2000);
+                        }}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        {sentNoticeId === task.id ? 'به امروز اضافه شد' : 'ارسال به برنامه امروز'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openEditForm(task)}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                      aria-label="ویرایش وظیفه"
+                    >
+                      <Edit3 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTask(task.id)}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                      aria-label="حذف وظیفه"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

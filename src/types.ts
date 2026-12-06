@@ -1,0 +1,114 @@
+export type NavTab = 'overview' | 'tasks' | 'planner' | 'finance' | 'reports';
+
+export type TaskPriority = 'high' | 'medium' | 'low';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed';
+export type CardThrowState = 'pending' | 'done' | 'missed';
+export type ExpenseNecessity = 'essential' | 'discretionary';
+export type CommitmentStatus = 'paid' | 'pending';
+export type ReportTimeframe = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface DomainCategory {
+  id: string;
+  name: string;
+  color: 'blue' | 'amber' | 'emerald' | 'violet' | 'rose' | 'slate';
+  isDefault?: boolean;
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  domainId: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  dueDate: string; // YYYY-MM-DD
+  deliverable: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface DailyBlock {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  domainId: string;
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  targetMinutes: number;
+  isUnplanned: boolean;
+  linkedTaskId?: string;
+  deliverableNote?: string;
+  state: CardThrowState;
+  actualMinutes?: number;
+  focusScore?: number; // 1 to 5
+  missReasonTag?: string;
+  missReasonText?: string;
+  resolvedAt?: string;
+}
+
+export interface IncomeEntry {
+  id: string;
+  source: string;
+  amount: number; // Toman
+  date: string; // YYYY-MM-DD
+  description: string;
+}
+
+export interface FixedCommitment {
+  id: string;
+  title: string;
+  amount: number; // Toman
+  dueDay: number; // 1..31 (Jalali day of month)
+  category: string;
+  status: CommitmentStatus;
+  lastPaidDate?: string; // YYYY-MM-DD
+  notes?: string;
+}
+
+export interface VariableExpense {
+  id: string;
+  title: string;
+  amount: number; // Toman
+  date: string; // YYYY-MM-DD
+  category: string;
+  necessity: ExpenseNecessity;
+  description?: string;
+}
+
+export interface AppDatabase {
+  version: number;
+  hasSampleData: boolean;
+  domains: DomainCategory[];
+  tasks: TaskItem[];
+  blocks: DailyBlock[];
+  incomes: IncomeEntry[];
+  fixedCommitments: FixedCommitment[];
+  variableExpenses: VariableExpense[];
+}
+
+export const EXPENSE_CATEGORIES = [
+  'خوراک و نوشیدنی',
+  'حمل‌ونقل',
+  'درمان و سلامت',
+  'آموزش و کتاب',
+  'تفریح و فراغت',
+  'خانه و خرید روزمره',
+  'پوشاک',
+  'سایر',
+] as const;
+
+export const FIXED_COMMITMENT_CATEGORIES = [
+  'اجاره و مسکن',
+  'قسط و وام',
+  'قبوض و اینترنت',
+  'اشتراک و سرویس',
+  'شهریه و تعهدات',
+  'سایر',
+] as const;
+
+export const MISS_REASON_TAGS = [
+  'خستگی',
+  'تداخل برنامه',
+  'کار فوری',
+  'کمبود تمرکز',
+  'طولانی شدن کار قبلی',
+] as const;

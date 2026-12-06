@@ -1,0 +1,1065 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Edit3,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  DailyBlock,
+  DomainCategory,
+  MISS_REASON_TAGS,
+} from '../types';
+import {
+  addDaysISO,
+  computeDurationMinutes,
+  formatJalaliDate,
+  getTodayISO,
+} from '../utils/dateUtils';
+import { formatMinutesToPersian, generateId } from '../utils/formatters';
+
+interface DailyPlannerBoardProps {
+  domains: DomainCategory[];
+  blocks: DailyBlock[];
+  onSaveBlock: (block: DailyBlock) => void;
+  onDeleteBlock: (id: string) => void;
+}
+
+const FOCUS_LABELS: Record<number, string> = {
+  1: 'خیلی کم',
+  2: 'کم',
+  3: 'متوسط',
+  4: 'خوب',
+  5: 'عالی و عمیق',
+};
+
+export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
+  domains,
+  blocks,
+  onSaveBlock,
+  onDeleteBlock,
+}) => {
+  const [selectedDate, setSelectedDate] = useState<string>(getTodayISO());
+  const [showAddModal, setShowAddModal] = useState<'planned' | 'unplanned' | null>(null);
+  const [editingBlock, setEditingBlock] = useState<DailyBlock | null>(null);
+
+  // Active inline card decision panel
+  const [activePanel, setActivePanel] = useState<{
+    blockId: string;
+    mode: 'done' | 'missed';
+  } | null>(null);
+
+  // Done form state
+  const [actualMinutesInput, setActualMinutesInput] = useState<number>(60);
+  const [focusScoreInput, setFocusScoreInput] = useState<number>(4);
+
+  // Missed form state
+  const [missTagInput, setMissTagInput] = useState<string>('');
+  const [missTextInput, setMissTextInput] = useState<string>('');
+
+  // Animating throw state (brief green/red highlight + flight before moving column)
+  const [flyingCard, setFlyingCard] = useState<{
+    id: string;
+    direction: 'right' | 'left';
+  } | null>(null);
+
+  // Recent Undo toast
+  const [lastThrown, setLastThrown] = useState<{
+    id: string;
+    title: string;
+    direction: 'right' | 'left';
+  } | null>(null);
+
+  // Modal form fields
+  const [formTitle, setFormTitle] = useState('');
+  const [formDomainId, setFormDomainId] = useState(domains[0]?.id ?? 'academic');
+  const [formStartTime, setFormStartTime] = useState('09:00');
+  const [formEndTime, setFormEndTime] = useState('10:00');
+  const [formTargetMinutes, setFormTargetMinutes] = useState(60);
+  const [formDeliverable, setFormDeliverable] = useState('');
+  const [formUnplannedMinutes, setFormUnplannedMinutes] = useState(45);
+  const [formUnplannedFocus, setFormUnplannedFocus] = useState(4);
+
+  const domainMap = new Map(domains.map((d) => [d.id, d.name]));
+
+  const dayBlocks = blocks
+    .filter((b) => b.date === selectedDate)
+    .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
+
+  const pendingBlocks = dayBlocks.filter((b) => b.state === 'pending');
+  const doneBlocks = dayBlocks.filter((b) => b.state === 'done');
+  const missedBlocks = dayBlocks.filter((b) => b.state === 'missed');
+
+  const openPlannedForm = (existing?: DailyBlock) => {
+    if (existing) {
+      setEditingBlock(existing);
+      setFormTitle(existing.title);
+      setFormDomainId(existing.domainId);
+      setFormStartTime(existing.startTime || '09:00');
+      setFormEndTime(existing.endTime || '10:00');
+      setFormTargetMinutes(existing.targetMinutes);
+      setFormDeliverable(existing.deliverableNote ?? '');
+    } else {
+      setEditingBlock(null);
+      setFormTitle('');
+      setFormDomainId(domains[0]?.id ?? 'academic');
+      setFormStartTime('09:00');
+      setFormEndTime('10:00');
+      setFormTargetMinutes(60);
+      setFormDeliverable('');
+    }
+    setShowAddModal('planned');
+  };
+
+  const openUnplannedForm = () => {
+    setEditingBlock(null);
+    setFormTitle('');
+    setFormDomainId(domains[0]?.id ?? 'work');
+    setFormUnplannedMinutes(45);
+    setFormUnplannedFocus(4);
+    setShowAddModal('unplanned');
+  };
+
+  const handleTimeChange = (start: string, end: string) => {
+    setFormStartTime(start);
+    setFormEndTime(end);
+    setFormTargetMinutes(computeDurationMinutes(start, end));
+  };
+
+  const handleSavePlanned = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim()) return;
+    const item: DailyBlock = editingBlock
+      ? {
+          ...editingBlock,
+          title: formTitle.trim(),
+          domainId: formDomainId,
+          startTime: formStartTime,
+          endTime: formEndTime,
+          targetMinutes: Math.max(5, Number(formTargetMinutes) || 30),
+          deliverableNote: formDeliverable.trim() || undefined,
+        }
+      : {
+          id: generateId('blk'),
+          date: selectedDate,
+          title: formTitle.trim(),
+          domainId: formDomainId,
+          startTime: formStartTime,
+          endTime: formEndTime,
+          targetMinutes: Math.max(5, Number(formTargetMinutes) || 30),
+          isUnplanned: false,
+          deliverableNote: formDeliverable.trim() || undefined,
+          state: 'pending',
+        };
+    onSaveBlock(item);
+    setShowAddModal(null);
+    setEditingBlock(null);
+  };
+
+  const handleSaveUnplanned = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim()) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const mins = Math.max(5, Number(formUnplannedMinutes) || 30);
+
+    const item: DailyBlock = {
+      id: generateId('blk'),
+      date: selectedDate,
+      title: formTitle.trim(),
+      domainId: formDomainId,
+      startTime: `${hh}:${mm}`,
+      endTime: `${hh}:${mm}`,
+      targetMinutes: mins,
+      isUnplanned: true,
+      state: 'done',
+      actualMinutes: mins,
+      focusScore: formUnplannedFocus,
+      resolvedAt: new Date().toISOString(),
+    };
+    onSaveBlock(item);
+    setShowAddModal(null);
+  };
+
+  const openRightDoneForm = (block: DailyBlock) => {
+    setActualMinutesInput(block.targetMinutes);
+    setFocusScoreInput(4);
+    setActivePanel({ blockId: block.id, mode: 'done' });
+  };
+
+  const openLeftMissedForm = (block: DailyBlock) => {
+    setMissTagInput('');
+    setMissTextInput('');
+    setActivePanel({ blockId: block.id, mode: 'missed' });
+  };
+
+  const submitDoneThrow = (block: DailyBlock) => {
+    const mins = Math.max(1, Number(actualMinutesInput) || block.targetMinutes);
+    setActivePanel(null);
+    setFlyingCard({ id: block.id, direction: 'right' });
+
+    setTimeout(() => {
+      onSaveBlock({
+        ...block,
+        state: 'done',
+        actualMinutes: mins,
+        focusScore: focusScoreInput,
+        missReasonTag: undefined,
+        missReasonText: undefined,
+        resolvedAt: new Date().toISOString(),
+      });
+      setFlyingCard(null);
+      setLastThrown({ id: block.id, title: block.title, direction: 'right' });
+    }, 280);
+  };
+
+  const submitMissedThrow = (block: DailyBlock) => {
+    setActivePanel(null);
+    setFlyingCard({ id: block.id, direction: 'left' });
+
+    setTimeout(() => {
+      onSaveBlock({
+        ...block,
+        state: 'missed',
+        actualMinutes: undefined,
+        focusScore: undefined,
+        missReasonTag: missTagInput || undefined,
+        missReasonText: missTextInput.trim() || undefined,
+        resolvedAt: new Date().toISOString(),
+      });
+      setFlyingCard(null);
+      setLastThrown({ id: block.id, title: block.title, direction: 'left' });
+    }, 280);
+  };
+
+  const handleUndoBlock = (block: DailyBlock) => {
+    onSaveBlock({
+      ...block,
+      state: 'pending',
+      actualMinutes: undefined,
+      focusScore: undefined,
+      missReasonTag: undefined,
+      missReasonText: undefined,
+      resolvedAt: undefined,
+    });
+    if (lastThrown?.id === block.id) {
+      setLastThrown(null);
+    }
+  };
+
+  const todayISO = getTodayISO();
+  const isToday = selectedDate === todayISO;
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Date Controls */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            برنامه روزانه با کارت‌های تعاملی
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            برای هر کارت، گزینه سمت راست (انجام شد / سبز) یا گزینه سمت چپ (انجام نشد / قرمز) را بزنید.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Date Switcher */}
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setSelectedDate(addDaysISO(selectedDate, -1))}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              aria-label="روز قبل"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+              className="bg-transparent px-2 text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-200"
+              aria-label="انتخاب تاریخ"
+            />
+
+            <button
+              type="button"
+              onClick={() => setSelectedDate(addDaysISO(selectedDate, 1))}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              aria-label="روز بعد"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+
+            {!isToday && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayISO)}
+                className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+              >
+                امروز
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={openUnplannedForm}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            ثبت فعالیت خارج از برنامه
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openPlannedForm()}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            افزودن بلاک زمانی
+          </button>
+        </div>
+      </div>
+
+      {/* Selected Jalali Date + Quick Undo Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="font-bold text-slate-900 dark:text-white">
+            {formatJalaliDate(selectedDate, true)}
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+            در صف: {pendingBlocks.length.toLocaleString('fa-IR')} · انجام‌شده:{' '}
+            {doneBlocks.length.toLocaleString('fa-IR')} · انجام‌نشده:{' '}
+            {missedBlocks.length.toLocaleString('fa-IR')}
+          </span>
+        </div>
+
+        {lastThrown && (
+          <div className="flex items-center gap-3 text-xs">
+            <span
+              className={`font-medium ${
+                lastThrown.direction === 'right'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-rose-700 dark:text-rose-400'
+              }`}
+            >
+              «{lastThrown.title}» به سمت{' '}
+              {lastThrown.direction === 'right' ? 'راست (انجام شد)' : 'چپ (انجام نشد)'} پرتاب شد.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const target = blocks.find((b) => b.id === lastThrown.id);
+                if (target) handleUndoBlock(target);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              بازگردانی (Undo)
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Modal Form */}
+      {showAddModal && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {showAddModal === 'unplanned'
+                ? 'ثبت سریع فعالیت خارج از برنامه'
+                : editingBlock
+                ? 'ویرایش بلاک زمانی'
+                : 'تعریف برنامه و بلاک زمانی جدید'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowAddModal(null)}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          {showAddModal === 'planned' ? (
+            <form onSubmit={handleSavePlanned} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  عنوان برنامه *
+                </label>
+                <input
+                  type="text"
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="مثلاً: ۷:۰۰ تا ۸:۰۰ - کلاس الگوریتم"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  حوزه *
+                </label>
+                <select
+                  value={formDomainId}
+                  onChange={(e) => setFormDomainId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {domains.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  زمان هدف (دقیقه)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={600}
+                  value={formTargetMinutes}
+                  onChange={(e) => setFormTargetMinutes(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  ساعت شروع
+                </label>
+                <input
+                  type="time"
+                  value={formStartTime}
+                  onChange={(e) => handleTimeChange(e.target.value, formEndTime)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  ساعت پایان
+                </label>
+                <input
+                  type="time"
+                  value={formEndTime}
+                  onChange={(e) => handleTimeChange(formStartTime, e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  خروجی مورد انتظار (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={formDeliverable}
+                  onChange={(e) => setFormDeliverable(e.target.value)}
+                  placeholder="مثلاً: اتمام بخش دوم و نوشتن جمع‌بندی"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 md:col-span-4">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  {editingBlock ? 'ذخیره تغییرات' : 'افزودن کارت به صف'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleSaveUnplanned} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  عنوان فعالیت خارج از برنامه *
+                </label>
+                <input
+                  type="text"
+                  value={formTitle}
+                  onChange={(e) => setFormTitle(e.target.value)}
+                  placeholder="مثلاً: پاسخ فوری به ایمیل استاد یا رفع مشکل سیستم"
+                  required
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  حوزه
+                </label>
+                <select
+                  value={formDomainId}
+                  onChange={(e) => setFormDomainId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {domains.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  مدت زمان صرف‌شده (دقیقه)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={600}
+                  value={formUnplannedMinutes}
+                  onChange={(e) => setFormUnplannedMinutes(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="md:col-span-4">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  امتیاز تمرکز (۱ تا ۵)
+                </label>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {[1, 2, 3, 4, 5].map((score) => (
+                    <button
+                      key={score}
+                      type="button"
+                      onClick={() => setFormUnplannedFocus(score)}
+                      className={`rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors tabular-nums ${
+                        formUnplannedFocus === score
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {score.toLocaleString('fa-IR')} · {FOCUS_LABELS[score]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 md:col-span-4">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                >
+                  ثبت در انجام‌شده‌های امروز
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* 3-Column Throwing Workspace: Physical LEFT (Red/Missed) — CENTER (Pending Cards) — Physical RIGHT (Green/Done) */}
+      <div dir="ltr" className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* PHYSICAL LEFT COLUMN: MISSED (RED) */}
+        <section
+          dir="rtl"
+          className="order-3 rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 lg:order-1 lg:col-span-3 dark:border-rose-900/50 dark:bg-rose-950/15"
+        >
+          <div className="flex items-center justify-between border-b border-rose-200/70 pb-3 dark:border-rose-900/40">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
+              <ArrowLeft className="h-4 w-4" />
+              <h2 className="text-sm font-bold">پرتاب به چپ · انجام‌نشده</h2>
+            </div>
+            <span className="text-xs font-bold text-rose-700 tabular-nums dark:text-rose-400">
+              {missedBlocks.length.toLocaleString('fa-IR')}
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            {missedBlocks.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                کارتی به سمت چپ پرتاب نشده است.
+              </p>
+            ) : (
+              <AnimatePresence initial={false}>
+                {missedBlocks.map((block) => (
+                  <motion.div
+                    key={block.id}
+                    layout
+                    initial={{ opacity: 0, x: 40 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -40 }}
+                    transition={{ duration: 0.2 }}
+                    className="rounded-lg border border-rose-200 bg-white p-3.5 dark:border-rose-900/60 dark:bg-slate-900"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                        {block.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteBlock(block.id)}
+                        className="shrink-0 text-slate-400 hover:text-rose-600"
+                        aria-label="حذف"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
+                      </span>
+                    </div>
+                    {(block.missReasonTag || block.missReasonText) && (
+                      <p className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-400">
+                        علت: {[block.missReasonTag, block.missReasonText].filter(Boolean).join(' — ')}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleUndoBlock(block)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        بازگردانی به صف
+                      </button>
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            )}
+          </div>
+        </section>
+
+        {/* PHYSICAL CENTER COLUMN: FLOATING RECTANGULAR CARDS */}
+        <section dir="rtl" className="order-1 space-y-4 lg:order-2 lg:col-span-6">
+          {pendingBlocks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900">
+              <p className="text-base font-bold text-slate-800 dark:text-slate-200">
+                صف کارت‌های این روز خالی است
+              </p>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                یک بلاک زمانی جدید تعریف کنید یا از بخش «اهداف و تسک‌ها» وظیفه‌ای به امروز بفرستید.
+              </p>
+              <button
+                type="button"
+                onClick={() => openPlannedForm()}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                <Plus className="h-4 w-4" />
+                افزودن بلاک زمانی
+              </button>
+            </div>
+          ) : (
+            <AnimatePresence initial={false}>
+              {pendingBlocks.map((block) => {
+                const isDoneFormOpen =
+                  activePanel?.blockId === block.id && activePanel.mode === 'done';
+                const isMissedFormOpen =
+                  activePanel?.blockId === block.id && activePanel.mode === 'missed';
+                const isFlyingRight =
+                  flyingCard?.id === block.id && flyingCard.direction === 'right';
+                const isFlyingLeft =
+                  flyingCard?.id === block.id && flyingCard.direction === 'left';
+
+                return (
+                  <motion.div
+                    key={block.id}
+                    layout
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={
+                      isFlyingRight
+                        ? {
+                            x: 180,
+                            rotate: 4,
+                            opacity: 0,
+                            scale: 0.96,
+                          }
+                        : isFlyingLeft
+                        ? {
+                            x: -180,
+                            rotate: -4,
+                            opacity: 0,
+                            scale: 0.96,
+                          }
+                        : { x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }
+                    }
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                    className={`overflow-hidden rounded-xl border shadow-sm transition-colors ${
+                      isFlyingRight
+                        ? 'border-emerald-500 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950/60'
+                        : isFlyingLeft
+                        ? 'border-rose-500 bg-rose-50 dark:border-rose-500 dark:bg-rose-950/60'
+                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+                    }`}
+                  >
+                    {/* Physical 3-Zone Rectangular Floating Card: Left Button | Center Content | Right Button */}
+                    <div dir="ltr" className="flex items-stretch">
+                      {/* PHYSICAL LEFT OPTION: MISSED (RED) */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isMissedFormOpen ? setActivePanel(null) : openLeftMissedForm(block)
+                        }
+                        className={`flex w-20 shrink-0 flex-col items-center justify-center gap-1 border-r px-2 py-4 text-center transition-colors sm:w-24 ${
+                          isMissedFormOpen
+                            ? 'border-rose-200 bg-rose-600 text-white dark:border-rose-900'
+                            : 'border-slate-100 bg-slate-50/70 text-rose-600 hover:bg-rose-50 dark:border-slate-800 dark:bg-slate-800/40 dark:text-rose-400 dark:hover:bg-rose-950/40'
+                        }`}
+                        title="گزینه سمت چپ: انجام نشد"
+                      >
+                        <ArrowLeft className="h-5 w-5" />
+                        <span className="text-xs font-bold leading-tight">انجام نشد</span>
+                      </button>
+
+                      {/* CENTER CARD CONTENT */}
+                      <div dir="rtl" className="flex min-w-0 flex-1 flex-col justify-between p-4">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
+                              {block.title}
+                            </h3>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openPlannedForm(block)}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                aria-label="ویرایش برنامه"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteBlock(block.id)}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                aria-label="حذف برنامه"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums dark:text-slate-300">
+                              <Clock className="h-3.5 w-3.5 text-slate-400" />
+                              {block.startTime} تا {block.endTime}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              زمان هدف: {formatMinutesToPersian(block.targetMinutes)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
+                          </div>
+
+                          {block.deliverableNote && (
+                            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+                              خروجی: {block.deliverableNote}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* PHYSICAL RIGHT OPTION: DONE (GREEN) */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isDoneFormOpen ? setActivePanel(null) : openRightDoneForm(block)
+                        }
+                        className={`flex w-20 shrink-0 flex-col items-center justify-center gap-1 border-l px-2 py-4 text-center transition-colors sm:w-24 ${
+                          isDoneFormOpen
+                            ? 'border-emerald-200 bg-emerald-600 text-white dark:border-emerald-900'
+                            : 'border-slate-100 bg-slate-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:bg-slate-800/40 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
+                        }`}
+                        title="گزینه سمت راست: انجام شد"
+                      >
+                        <ArrowRight className="h-5 w-5" />
+                        <span className="text-xs font-bold leading-tight">انجام شد</span>
+                      </button>
+                    </div>
+
+                    {/* INLINE FORM FOR RIGHT OPTION (DONE: Actual Time + Focus 1-5) */}
+                    {isDoneFormOpen && (
+                      <div
+                        dir="rtl"
+                        className="border-t border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                      >
+                        <div className="space-y-3.5">
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                ۱. زمان واقعی انجام کار (دقیقه)
+                              </label>
+                              <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                                زمان هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
+                              </span>
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={720}
+                                value={actualMinutesInput}
+                                onChange={(e) => setActualMinutesInput(Number(e.target.value))}
+                                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setActualMinutesInput(block.targetMinutes)}
+                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                برابر هدف ({block.targetMinutes.toLocaleString('fa-IR')})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActualMinutesInput(Math.max(5, block.targetMinutes - 15))
+                                }
+                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                ۱۵- دقیقه
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActualMinutesInput(block.targetMinutes + 15)}
+                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                ۱۵+ دقیقه
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                              ۲. امتیاز تمرکز (۱ تا ۵)
+                            </label>
+                            <div className="mt-2 grid grid-cols-5 gap-1.5">
+                              {[1, 2, 3, 4, 5].map((score) => (
+                                <button
+                                  key={score}
+                                  type="button"
+                                  onClick={() => setFocusScoreInput(score)}
+                                  className={`rounded-lg border py-2 text-center text-xs font-bold transition-colors tabular-nums ${
+                                    focusScoreInput === score
+                                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {score.toLocaleString('fa-IR')}
+                                </button>
+                              ))}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                              سطح انتخاب‌شده: {FOCUS_LABELS[focusScoreInput]}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setActivePanel(null)}
+                              className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              انصراف
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => submitDoneThrow(block)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700"
+                            >
+                              <ArrowRight className="h-3.5 w-3.5" />
+                              ثبت و پرتاب به راست (سبز)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* INLINE FORM FOR LEFT OPTION (MISSED: Optional Reason) */}
+                    {isMissedFormOpen && (
+                      <div
+                        dir="rtl"
+                        className="border-t border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/50 dark:bg-rose-950/20"
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                              علت انجام نشدن (اختیاری)
+                            </span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              می‌توانید بدون دلیل رد کنید
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {MISS_REASON_TAGS.map((tag) => {
+                              const selected = missTagInput === tag;
+                              return (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() => setMissTagInput(selected ? '' : tag)}
+                                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                                    selected
+                                      ? 'border-rose-600 bg-rose-600 text-white'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {tag}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <input
+                            type="text"
+                            value={missTextInput}
+                            onChange={(e) => setMissTextInput(e.target.value)}
+                            placeholder="توضیح کوتاه اختیاری..."
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-rose-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          />
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setActivePanel(null)}
+                              className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              انصراف
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => submitMissedThrow(block)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-rose-700"
+                            >
+                              <ArrowLeft className="h-3.5 w-3.5" />
+                              {missTagInput || missTextInput.trim()
+                                ? 'ثبت علت و پرتاب به چپ (قرمز)'
+                                : 'رد کردن به چپ (قرمز)'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          )}
+        </section>
+
+        {/* PHYSICAL RIGHT COLUMN: DONE (GREEN) */}
+        <section
+          dir="rtl"
+          className="order-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 lg:order-3 lg:col-span-3 dark:border-emerald-900/50 dark:bg-emerald-950/15"
+        >
+          <div className="flex items-center justify-between border-b border-emerald-200/70 pb-3 dark:border-emerald-900/40">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <ArrowRight className="h-4 w-4" />
+              <h2 className="text-sm font-bold">پرتاب به راست · انجام‌شده</h2>
+            </div>
+            <span className="text-xs font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+              {doneBlocks.length.toLocaleString('fa-IR')}
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            {doneBlocks.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                هنوز کارتی به سمت راست پرتاب نشده است.
+              </p>
+            ) : (
+              <AnimatePresence initial={false}>
+                {doneBlocks.map((block) => (
+                  <motion.div
+                    key={block.id}
+                    layout
+                    initial={{ opacity: 0, x: -40 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 40 }}
+                    transition={{ duration: 0.2 }}
+                    className="rounded-lg border border-emerald-200 bg-white p-3.5 dark:border-emerald-900/60 dark:bg-slate-900"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                        {block.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteBlock(block.id)}
+                        className="shrink-0 text-slate-400 hover:text-rose-600"
+                        aria-label="حذف"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
+                      {block.isUnplanned && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-amber-700 dark:text-amber-400">
+                            خارج از برنامه
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        زمان واقعی: {(block.actualMinutes ?? 0).toLocaleString('fa-IR')} دقیقه
+                        {!block.isUnplanned &&
+                          ` (هدف ${block.targetMinutes.toLocaleString('fa-IR')})`}
+                      </span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                        تمرکز {(block.focusScore ?? 0).toLocaleString('fa-IR')}/۵
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleUndoBlock(block)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        بازگردانی به صف
+                      </button>
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};

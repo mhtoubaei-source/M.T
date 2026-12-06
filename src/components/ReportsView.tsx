@@ -1,0 +1,850 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileSpreadsheet,
+} from 'lucide-react';
+import {
+  AppDatabase,
+  ReportTimeframe,
+} from '../types';
+import {
+  addDaysISO,
+  formatJalaliDate,
+  formatJalaliShort,
+  getCommitmentAlertState,
+  getJalaliParts,
+  getPersianWeekStartISO,
+  getTodayISO,
+  isDateInRange,
+} from '../utils/dateUtils';
+import {
+  exportBlocksCSV,
+  exportFinanceCSV,
+} from '../utils/exportUtils';
+import {
+  formatCurrency,
+  formatMinutesToPersian,
+  formatPercent,
+  formatScore,
+} from '../utils/formatters';
+
+interface ReportsViewProps {
+  db: AppDatabase;
+}
+
+const TIMEFRAME_OPTIONS: Array<{ id: ReportTimeframe; label: string }> = [
+  { id: 'daily', label: 'روزانه' },
+  { id: 'weekly', label: 'هفتگی' },
+  { id: 'monthly', label: 'ماهانه' },
+  { id: 'yearly', label: 'سالانه' },
+];
+
+export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
+  const [timeframe, setTimeframe] = useState<ReportTimeframe>('weekly');
+  const [referenceDate, setReferenceDate] = useState<string>(getTodayISO());
+  const [blockListTab, setBlockListTab] = useState<'all' | 'done' | 'missed'>('all');
+
+  const todayISO = getTodayISO();
+  const domainMap = useMemo(
+    () => new Map(db.domains.map((d) => [d.id, d.name])),
+    [db.domains]
+  );
+
+  // Period description label
+  const periodLabel = useMemo(() => {
+    if (timeframe === 'daily') {
+      return formatJalaliDate(referenceDate, true);
+    }
+    if (timeframe === 'weekly') {
+      const start = getPersianWeekStartISO(referenceDate);
+      const end = addDaysISO(start, 6);
+      return `هفته ${formatJalaliShort(start)} تا ${formatJalaliShort(end)}`;
+    }
+    if (timeframe === 'monthly') {
+      const parts = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(referenceDate));
+      return `ماه ${parts}`;
+    }
+    const jYear = getJalaliParts(referenceDate).year;
+    return `سال ${jYear.toLocaleString('fa-IR', { useGrouping: false })} شمسی`;
+  }, [timeframe, referenceDate]);
+
+  // Filter blocks in timeframe
+  const rangeBlocks = useMemo(
+    () => db.blocks.filter((b) => isDateInRange(b.date, timeframe, referenceDate)),
+    [db.blocks, timeframe, referenceDate]
+  );
+  const doneBlocks = useMemo(
+    () =>
+      rangeBlocks
+        .filter((b) => b.state === 'done')
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [rangeBlocks]
+  );
+  const missedBlocks = useMemo(
+    () =>
+      rangeBlocks
+        .filter((b) => b.state === 'missed')
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [rangeBlocks]
+  );
+
+  const resolvedTotal = doneBlocks.length + missedBlocks.length;
+  const completionRate =
+    resolvedTotal > 0 ? Math.round((doneBlocks.length / resolvedTotal) * 100) : 0;
+
+  const totalTargetMinutes = rangeBlocks
+    .filter((b) => b.state !== 'pending' || b.date <= todayISO)
+    .reduce((s, b) => s + (b.isUnplanned ? 0 : b.targetMinutes), 0);
+  const totalActualMinutes = doneBlocks.reduce((s, b) => s + (b.actualMinutes ?? 0), 0);
+
+  const focusScores = doneBlocks
+    .map((b) => b.focusScore)
+    .filter((s): s is number => typeof s === 'number' && s > 0);
+  const avgFocus =
+    focusScores.length > 0
+      ? focusScores.reduce((a, b) => a + b, 0) / focusScores.length
+      : 0;
+
+  // Breakdown by Domain
+  const domainStats = useMemo(() => {
+    return db.domains.map((dom) => {
+      const domBlocks = rangeBlocks.filter((b) => b.domainId === dom.id);
+      const domDone = domBlocks.filter((b) => b.state === 'done');
+      const domMissed = domBlocks.filter((b) => b.state === 'missed');
+      const domFocusScores = domDone
+        .map((b) => b.focusScore)
+        .filter((s): s is number => typeof s === 'number' && s > 0);
+      const domAvgFocus =
+        domFocusScores.length > 0
+          ? domFocusScores.reduce((a, b) => a + b, 0) / domFocusScores.length
+          : 0;
+      const domTarget = domBlocks.reduce(
+        (s, b) => s + (b.isUnplanned ? 0 : b.targetMinutes),
+        0
+      );
+      const domActual = domDone.reduce((s, b) => s + (b.actualMinutes ?? 0), 0);
+      return {
+        domain: dom,
+        doneCount: domDone.length,
+        missedCount: domMissed.length,
+        avgFocus: domAvgFocus,
+        focusCount: domFocusScores.length,
+        targetMinutes: domTarget,
+        actualMinutes: domActual,
+      };
+    });
+  }, [db.domains, rangeBlocks]);
+
+  // Miss Reasons Aggregation
+  const missReasonSummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    missedBlocks.forEach((b) => {
+      const key = b.missReasonTag?.trim() || 'بدون برچسب علت';
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [missedBlocks]);
+
+  // Financial filtering in timeframe
+  const rangeIncomes = useMemo(
+    () => db.incomes.filter((i) => isDateInRange(i.date, timeframe, referenceDate)),
+    [db.incomes, timeframe, referenceDate]
+  );
+  const rangeVariable = useMemo(
+    () =>
+      db.variableExpenses.filter((e) =>
+        isDateInRange(e.date, timeframe, referenceDate)
+      ),
+    [db.variableExpenses, timeframe, referenceDate]
+  );
+
+  const totalIncomeRange = rangeIncomes.reduce((s, i) => s + i.amount, 0);
+  const totalVariableRange = rangeVariable.reduce((s, e) => s + e.amount, 0);
+  const essentialRange = rangeVariable
+    .filter((e) => e.necessity === 'essential')
+    .reduce((s, e) => s + e.amount, 0);
+  const discretionaryRange = rangeVariable
+    .filter((e) => e.necessity === 'discretionary')
+    .reduce((s, e) => s + e.amount, 0);
+  const essentialCount = rangeVariable.filter((e) => e.necessity === 'essential').length;
+  const discretionaryCount = rangeVariable.filter(
+    (e) => e.necessity === 'discretionary'
+  ).length;
+
+  const totalFixedPaid = db.fixedCommitments
+    .filter((f) => f.status === 'paid')
+    .reduce((s, f) => s + f.amount, 0);
+  const totalFixedPending = db.fixedCommitments
+    .filter((f) => f.status === 'pending')
+    .reduce((s, f) => s + f.amount, 0);
+
+  // Category Breakdown for Variable Expenses
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { category: string; total: number; essential: number; discretionary: number; count: number }
+    >();
+    rangeVariable.forEach((exp) => {
+      const current = map.get(exp.category) ?? {
+        category: exp.category,
+        total: 0,
+        essential: 0,
+        discretionary: 0,
+        count: 0,
+      };
+      current.total += exp.amount;
+      current.count += 1;
+      if (exp.necessity === 'essential') {
+        current.essential += exp.amount;
+      } else {
+        current.discretionary += exp.amount;
+      }
+      map.set(exp.category, current);
+    });
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [rangeVariable]);
+
+  const netPeriodFlow =
+    totalIncomeRange -
+    totalVariableRange -
+    (timeframe === 'daily' ? 0 : totalFixedPaid);
+
+  return (
+    <div className="space-y-8">
+      {/* Header + Timeframe Controls */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            گزارش جامع عملکرد و مالی
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            جمع‌بندی دقیق برنامه‌های انجام‌شده و نشده، کیفیت تمرکز، علت‌یابی و تحلیل کامل مالی در بازه{' '}
+            <strong className="text-slate-900 dark:text-white">{periodLabel}</strong>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* 4 Timeframe Segmented Buttons */}
+          <div
+            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+            role="tablist"
+            aria-label="بازه زمانی گزارش"
+          >
+            {TIMEFRAME_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={timeframe === opt.id}
+                onClick={() => setTimeframe(opt.id)}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  timeframe === opt.id
+                    ? 'bg-slate-900 text-white dark:bg-blue-600'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="date"
+            value={referenceDate}
+            onChange={(e) => e.target.value && setReferenceDate(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            aria-label="تاریخ مبنا برای بازه گزارش"
+          />
+
+          <button
+            type="button"
+            onClick={() => exportBlocksCSV(db)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            خروجی CSV زمان
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportFinanceCSV(db)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-blue-600" />
+            خروجی CSV مالی
+          </button>
+        </div>
+      </div>
+
+      {/* SECTION 1: TIME & PERFORMANCE DETAILS */}
+      <section className="space-y-5">
+        <div className="border-b border-slate-200 pb-2 dark:border-slate-800">
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            ۰۱. جزئیات عملکرد برنامه‌ها، زمان و کیفیت تمرکز
+          </h2>
+        </div>
+
+        {/* 4 Summary Metrics */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              کارت‌های سبز (راست) در برابر قرمز (چپ)
+            </span>
+            <div className="mt-2 flex items-baseline gap-3 tabular-nums">
+              <span className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
+                {doneBlocks.length.toLocaleString('fa-IR')} سبز
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="text-xl font-bold text-rose-600 dark:text-rose-400">
+                {missedBlocks.length.toLocaleString('fa-IR')} قرمز
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              نرخ تحقق برنامه‌ها: {completionRate.toLocaleString('fa-IR')}٪
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              زمان هدف در برابر زمان واقعی
+            </span>
+            <div className="mt-2 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+              {formatMinutesToPersian(totalActualMinutes)}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              از مجموع هدف {formatMinutesToPersian(totalTargetMinutes)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              میانگین امتیاز تمرکز در بازه
+            </span>
+            <div className="mt-2 flex items-baseline gap-1.5 tabular-nums">
+              <span className="text-xl font-bold text-slate-900 dark:text-white">
+                {focusScores.length > 0 ? formatScore(avgFocus) : '—'}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">از ۵</span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              ثبت‌شده در {focusScores.length.toLocaleString('fa-IR')} برنامه تکمیل‌شده
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              فعالیت‌های خارج از برنامه
+            </span>
+            <div className="mt-2 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+              {doneBlocks.filter((b) => b.isUnplanned).length.toLocaleString('fa-IR')} مورد
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              مجموعاً{' '}
+              {formatMinutesToPersian(
+                doneBlocks
+                  .filter((b) => b.isUnplanned)
+                  .reduce((s, b) => s + (b.actualMinutes ?? 0), 0)
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Domain Breakdown & Miss Reasons Analysis */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Focus & Time by Domain */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              عملکرد زمان و امتیاز تمرکز به تفکیک حوزه
+            </h3>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-right text-xs sm:text-sm">
+                <thead className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <tr>
+                    <th className="pb-2.5">حوزه</th>
+                    <th className="pb-2.5">سبز / قرمز</th>
+                    <th className="pb-2.5">زمان هدف / واقعی</th>
+                    <th className="pb-2.5 text-left">میانگین تمرکز</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {domainStats.map((row) => (
+                    <tr key={row.domain.id}>
+                      <td className="py-3 font-semibold text-slate-900 dark:text-white">
+                        {row.domain.name}
+                      </td>
+                      <td className="py-3 tabular-nums">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                          {row.doneCount.toLocaleString('fa-IR')}
+                        </span>
+                        <span className="mx-1 text-slate-400">/</span>
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">
+                          {row.missedCount.toLocaleString('fa-IR')}
+                        </span>
+                      </td>
+                      <td className="py-3 text-xs text-slate-600 tabular-nums dark:text-slate-300">
+                        {row.targetMinutes.toLocaleString('fa-IR')} د هدف ·{' '}
+                        <strong className="text-slate-900 dark:text-white">
+                          {row.actualMinutes.toLocaleString('fa-IR')} د واقعی
+                        </strong>
+                      </td>
+                      <td className="py-3 text-left font-bold text-slate-900 tabular-nums dark:text-white">
+                        {row.focusCount > 0 ? `${formatScore(row.avgFocus)} / ۵` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Missed Reasons Analysis */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              تحلیل علت‌های انجام نشدن کارها (کارت‌های قرمز)
+            </h3>
+            {missReasonSummary.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                در این بازه زمانی هیچ کارت انجام‌نشده‌ای (قرمز) ثبت نشده است.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {missReasonSummary.map((item) => {
+                  const pct = Math.round((item.count / missedBlocks.length) * 100);
+                  return (
+                    <div key={item.reason}>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {item.reason}
+                        </span>
+                        <span className="text-slate-500 tabular-nums dark:text-slate-400">
+                          {item.count.toLocaleString('fa-IR')} مورد ({pct.toLocaleString('fa-IR')}٪)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-rose-500 dark:bg-rose-400"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Full List of Green (Right) and Red (Left) Cards */}
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              فهرست کامل کارهای سبز (پرتاب به راست) و قرمز (پرتاب به چپ)
+            </h3>
+
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {(
+                [
+                  { id: 'all', label: `همه (${resolvedTotal.toLocaleString('fa-IR')})` },
+                  {
+                    id: 'done',
+                    label: `سبز / انجام‌شده (${doneBlocks.length.toLocaleString('fa-IR')})`,
+                  },
+                  {
+                    id: 'missed',
+                    label: `قرمز / انجام‌نشده (${missedBlocks.length.toLocaleString('fa-IR')})`,
+                  },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setBlockListTab(t.id)}
+                  className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                    blockListTab === t.id
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {resolvedTotal === 0 ? (
+            <div className="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              در بازه زمانی انتخاب‌شده، کارت تکمیل‌شده یا ردشده‌ای ثبت نشده است.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                  <tr>
+                    <th className="px-4 py-3">وضعیت پرتاب</th>
+                    <th className="px-4 py-3">عنوان برنامه</th>
+                    <th className="px-4 py-3">حوزه</th>
+                    <th className="px-4 py-3">تاریخ</th>
+                    <th className="px-4 py-3">زمان هدف / واقعی</th>
+                    <th className="px-4 py-3">تمرکز یا علت</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {rangeBlocks
+                    .filter((b) => {
+                      if (b.state === 'pending') return false;
+                      if (blockListTab === 'all') return true;
+                      return b.state === blockListTab;
+                    })
+                    .sort((a, b) => b.date.localeCompare(a.date))
+                    .map((b) => {
+                      const isDone = b.state === 'done';
+                      const delta = (b.actualMinutes ?? 0) - b.targetMinutes;
+                      return (
+                        <tr key={b.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="px-4 py-3 text-xs font-bold">
+                            {isDone ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                                <ArrowRight className="h-3.5 w-3.5" />
+                                سبز (انجام شد)
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                                <ArrowLeft className="h-3.5 w-3.5" />
+                                قرمز (انجام نشد)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {b.title}
+                            </div>
+                            {b.isUnplanned && (
+                              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                                خارج از برنامه
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                            {domainMap.get(b.domainId) ?? 'سایر'}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                            {formatJalaliDate(b.date)}
+                          </td>
+                          <td className="px-4 py-3 text-xs tabular-nums">
+                            {isDone ? (
+                              <div>
+                                <span className="font-bold text-slate-900 dark:text-white">
+                                  {(b.actualMinutes ?? 0).toLocaleString('fa-IR')} د واقعی
+                                </span>
+                                {!b.isUnplanned && (
+                                  <span className="mr-1.5 text-slate-500 dark:text-slate-400">
+                                    (هدف {b.targetMinutes.toLocaleString('fa-IR')} د
+                                    {delta !== 0 &&
+                                      ` · ${delta > 0 ? `+${delta.toLocaleString('fa-IR')}` : delta.toLocaleString('fa-IR')}`}
+                                    )
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-500 dark:text-slate-400">
+                                هدف: {b.targetMinutes.toLocaleString('fa-IR')} دقیقه
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs">
+                            {isDone ? (
+                              <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                امتیاز تمرکز: {(b.focusScore ?? 0).toLocaleString('fa-IR')} از ۵
+                              </span>
+                            ) : (
+                              <span className="text-rose-700 dark:text-rose-400">
+                                {[b.missReasonTag, b.missReasonText].filter(Boolean).join(' — ') ||
+                                  'بدون علت'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* SECTION 2: FINANCIAL REPORT DETAILS */}
+      <section className="space-y-5">
+        <div className="border-b border-slate-200 pb-2 dark:border-slate-800">
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            ۰۲. جزئیات گزارش مالی، دسته‌بندی‌ها و ضروری در برابر اختیاری
+          </h2>
+        </div>
+
+        {/* 4 Financial Summary Cards */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">جمع درآمدهای بازه</span>
+            <div className="mt-2 text-xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+              {formatCurrency(totalIncomeRange)}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              {rangeIncomes.length.toLocaleString('fa-IR')} تراکنش ورودی
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              جمع هزینه‌های متغیر بازه
+            </span>
+            <div className="mt-2 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+              {formatCurrency(totalVariableRange)}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              {rangeVariable.length.toLocaleString('fa-IR')} هزینه ثبت‌شده
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              وضعیت اقساط و تعهدات ثابت
+            </span>
+            <div className="mt-2 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
+              {formatCurrency(totalFixedPaid)}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              پرداخت‌شده · مانده: {formatCurrency(totalFixedPending)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="text-xs text-slate-500 dark:text-slate-400">خالص تراز بازه</span>
+            <div
+              className={`mt-2 text-xl font-bold tabular-nums ${
+                netPeriodFlow >= 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {formatCurrency(netPeriodFlow)}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              تفاضل ورودی و خروجی‌های بازه
+            </p>
+          </div>
+        </div>
+
+        {/* Essential vs Discretionary + Category Chart */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Essential vs Discretionary Deep Comparison */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              مقایسه دقیق هزینه‌های ضروری در برابر اختیاری
+            </h3>
+
+            <div className="mt-4 h-3.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              {totalVariableRange > 0 && (
+                <div className="flex h-full w-full">
+                  <div
+                    className="h-full bg-blue-600 dark:bg-blue-500"
+                    style={{
+                      width: `${Math.round((essentialRange / totalVariableRange) * 100)}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-amber-500 dark:bg-amber-400"
+                    style={{
+                      width: `${Math.round((discretionaryRange / totalVariableRange) * 100)}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="flex items-center justify-between py-3">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" />
+                    <span>هزینه‌های ضروری</span>
+                  </div>
+                  <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                    {essentialCount.toLocaleString('fa-IR')} مورد · سهم{' '}
+                    {formatPercent(essentialRange, totalVariableRange)}
+                  </span>
+                </div>
+                <span className="text-base font-bold text-slate-900 tabular-nums dark:text-white">
+                  {formatCurrency(essentialRange)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-amber-500" />
+                    <span>هزینه‌های اختیاری</span>
+                  </div>
+                  <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                    {discretionaryCount.toLocaleString('fa-IR')} مورد · سهم{' '}
+                    {formatPercent(discretionaryRange, totalVariableRange)}
+                  </span>
+                </div>
+                <span className="text-base font-bold text-slate-900 tabular-nums dark:text-white">
+                  {formatCurrency(discretionaryRange)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Category Breakdown Chart + Table */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              نمودار و جدول میزان و درصد هزینه در هر دسته‌بندی
+            </h3>
+
+            {categoryBreakdown.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                در این بازه زمانی هزینه متغیری ثبت نشده است.
+              </p>
+            ) : (
+              <>
+                {/* Visual Proportional Bar Chart */}
+                <div className="mt-4 space-y-3">
+                  {categoryBreakdown.map((cat) => {
+                    const pct =
+                      totalVariableRange > 0
+                        ? Math.round((cat.total / totalVariableRange) * 100)
+                        : 0;
+                    return (
+                      <div key={cat.category}>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {cat.category}
+                          </span>
+                          <span className="text-slate-600 tabular-nums dark:text-slate-300">
+                            {formatCurrency(cat.total)} ({pct.toLocaleString('fa-IR')}٪)
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-blue-600 dark:bg-blue-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Detailed Category Table */}
+                <div className="mt-6 overflow-x-auto border-t border-slate-200 pt-4 dark:border-slate-800">
+                  <table className="w-full text-right text-xs">
+                    <thead className="text-slate-500 dark:text-slate-400">
+                      <tr>
+                        <th className="pb-2">دسته‌بندی</th>
+                        <th className="pb-2">تعداد</th>
+                        <th className="pb-2">ضروری</th>
+                        <th className="pb-2">اختیاری</th>
+                        <th className="pb-2 text-left">جمع و درصد</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {categoryBreakdown.map((cat) => (
+                        <tr key={cat.category}>
+                          <td className="py-2 font-semibold text-slate-900 dark:text-white">
+                            {cat.category}
+                          </td>
+                          <td className="py-2 tabular-nums text-slate-600 dark:text-slate-300">
+                            {cat.count.toLocaleString('fa-IR')}
+                          </td>
+                          <td className="py-2 tabular-nums text-blue-700 dark:text-blue-400">
+                            {formatCurrency(cat.essential)}
+                          </td>
+                          <td className="py-2 tabular-nums text-amber-700 dark:text-amber-400">
+                            {formatCurrency(cat.discretionary)}
+                          </td>
+                          <td className="py-2 text-left font-bold tabular-nums text-slate-900 dark:text-white">
+                            {formatCurrency(cat.total)} (
+                            {formatPercent(cat.total, totalVariableRange)})
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Fixed Commitments Status Table */}
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              وضعیت اقساط و تعهدات ثابت ماهانه
+            </h3>
+          </div>
+          {db.fixedCommitments.length === 0 ? (
+            <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              تعهد ثابتی ثبت نشده است.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs sm:text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
+                  <tr>
+                    <th className="px-4 py-2.5">عنوان</th>
+                    <th className="px-4 py-2.5">دسته‌بندی</th>
+                    <th className="px-4 py-2.5">روز سررسید</th>
+                    <th className="px-4 py-2.5">وضعیت</th>
+                    <th className="px-4 py-2.5 text-left">مبلغ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {db.fixedCommitments.map((c) => {
+                    const alert = getCommitmentAlertState(c, todayISO);
+                    return (
+                      <tr key={c.id}>
+                        <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-white">
+                          {c.title}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                          {c.category}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                          روز {c.dueDay.toLocaleString('fa-IR')} ماه
+                        </td>
+                        <td className="px-4 py-2.5 text-xs font-semibold">
+                          <span
+                            className={
+                              alert.severity === 'paid'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : alert.severity === 'overdue'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }
+                          >
+                            {alert.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-left font-bold tabular-nums text-slate-900 dark:text-white">
+                          {formatCurrency(c.amount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+};
