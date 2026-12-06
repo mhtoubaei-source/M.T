@@ -261,7 +261,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#1E293B]">
           {(
             [
               { id: 'minutes', label: 'زمان موفقیت' },
@@ -274,10 +274,10 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
               key={m.id}
               type="button"
               onClick={() => setMetric(m.id)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 metric === m.id
                   ? 'bg-[var(--app-accent)] text-white'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]'
               }`}
             >
               {m.label}
@@ -289,13 +289,13 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
       {/* Main Split: Calendar Grid + Day Inspector */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Jalali Calendar Grid */}
-        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-8">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B] lg:col-span-8">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4 dark:border-[#334155]">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleMonthStep(-1)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 aria-label="ماه قبل"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -307,7 +307,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleMonthStep(1)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 aria-label="ماه بعد"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -321,7 +321,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
                 setJalaliMonth(todayJalali.month);
                 setSelectedDayISO(todayISO);
               }}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200"
             >
               ماه جاری
             </button>
@@ -358,7 +358,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
                     day.iso
                   )} ${
                     isSelected
-                      ? 'ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-slate-900'
+                      ? 'ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-[#1E293B]'
                       : ''
                   }`}
                 >
@@ -412,9 +412,9 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
         </section>
 
         {/* Day Inspector Panel */}
-        <aside className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-4">
+        <aside className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B] lg:col-span-4">
           <div>
-            <div className="border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 جزئیات روز انتخاب‌شده
               </span>
@@ -423,7 +423,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
               </h2>
             </div>
 
-            <div className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="mt-4 divide-y divide-[#E2E8F0] dark:divide-[#334155]">
               <div className="flex items-center justify-between py-3 text-sm">
                 <span className="text-slate-600 dark:text-slate-400">زمان موفقیت</span>
                 <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-400">

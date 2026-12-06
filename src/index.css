@@ -4,10 +4,11 @@
 @layer base {
   :root {
     --app-font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --app-headline-font: "Noto Sans Arabic", "Vazirmatn", sans-serif;
     --app-base-size: 15px;
-    --app-accent: #2563eb;
-    --app-accent-hover: #1d4ed8;
-    --app-active-icon-color: #2563eb;
+    --app-accent: #6d28d9;
+    --app-accent-hover: #5b21b6;
+    --app-active-icon-color: #6d28d9;
     --app-row-py: 0.75rem;
     font-family: var(--app-font-family);
     font-size: var(--app-base-size);
@@ -17,6 +18,10 @@
     font-family: var(--app-font-family);
     overflow-x: hidden;
   }
+
+  h1, h2, .font-headline {
+    font-family: var(--app-headline-font);
+  }
 }
 
 .tabular-nums {
@@ -24,7 +29,7 @@
 }
 
 .font-mono-num {
-  font-family: var(--app-font-family), "JetBrains Mono", monospace;
+  font-family: "IBM Plex Mono", var(--app-font-family), monospace;
   font-variant-numeric: tabular-nums;
 }
 

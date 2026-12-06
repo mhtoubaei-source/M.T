@@ -64,6 +64,7 @@ const DENSITY_MAP: Record<DensityChoice, string> = {
 };
 
 const ACCENT_MAP: Record<AccentChoice, { main: string; hover: string }> = {
+  violet: { main: '#6d28d9', hover: '#5b21b6' },
   blue: { main: '#2563eb', hover: '#1d4ed8' },
   emerald: { main: '#059669', hover: '#047857' },
   indigo: { main: '#4f46e5', hover: '#4338ca' },
@@ -92,14 +93,15 @@ export default function App() {
       root.classList.remove('dark');
     }
 
+    const accentEntry = ACCENT_MAP[settings.accent] ?? ACCENT_MAP.violet;
     root.style.setProperty('--app-font-family', FONT_MAP[settings.fontFamily]);
     root.style.setProperty('--app-base-size', SIZE_MAP[settings.textSize]);
     root.style.setProperty('--app-row-py', DENSITY_MAP[settings.density]);
-    root.style.setProperty('--app-accent', ACCENT_MAP[settings.accent].main);
-    root.style.setProperty('--app-accent-hover', ACCENT_MAP[settings.accent].hover);
+    root.style.setProperty('--app-accent', accentEntry.main);
+    root.style.setProperty('--app-accent-hover', accentEntry.hover);
     root.style.setProperty(
       '--app-active-icon-color',
-      settings.activeIconColor || '#2563eb'
+      settings.activeIconColor || '#6d28d9'
     );
 
     saveAppSettings(settings);
@@ -347,7 +349,11 @@ export default function App() {
   const showDesktopSidebar = deviceProfile.effectiveLayout === 'wide';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div
+      className={`min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0F172A] dark:text-[#F1F5F9] flex flex-col ${
+        showDesktopSidebar ? 'lg:flex-row' : ''
+      }`}
+    >
       <AppHeader
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -363,54 +369,12 @@ export default function App() {
         deviceProfile={deviceProfile}
       />
 
-      <div
-        className={`mx-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${
-          showDesktopSidebar ? 'max-w-7xl lg:flex lg:items-start lg:gap-7' : 'max-w-4xl'
-        }`}
-      >
-        {/* Clean RTL Desktop Workspace Sidebar (only in wide / desktop mode) */}
-        {showDesktopSidebar && (
-          <aside className="hidden w-60 shrink-0 lg:block" aria-label="بخش‌های سیستم">
-            <nav className="sticky top-20 rounded-2xl border border-slate-200/90 bg-white p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900">
-              <div className="space-y-1">
-                {ALL_NAV_ITEMS.map((item) => {
-                  const isActive = activeTab === item.id;
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveTab(item.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-right text-xs transition-all ${
-                        isActive
-                          ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] font-bold text-slate-900 dark:text-white'
-                          : 'border-transparent font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                      }`}
-                    >
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                          isActive
-                            ? 'text-white'
-                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                        style={
-                          isActive
-                            ? { backgroundColor: 'var(--app-active-icon-color)' }
-                            : undefined
-                        }
-                      >
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          </aside>
-        )}
-
-        <main className="min-w-0 flex-1">
+      <main className="min-w-0 flex-1">
+        <div
+          className={`mx-auto px-4 py-6 sm:px-6 flex flex-col gap-6 ${
+            showDesktopSidebar ? 'max-w-[1120px]' : 'max-w-4xl'
+          }`}
+        >
           {activeTab === 'overview' && (
             <OverviewDashboard
               db={db}
@@ -499,8 +463,8 @@ export default function App() {
               onRestoreSampleData={handleRestoreSampleData}
             />
           )}
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

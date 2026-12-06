@@ -18,7 +18,7 @@ export type ReportTimeframe = 'daily' | 'weekly' | 'monthly' | 'yearly';
 export type FontChoice = 'vazirmatn' | 'ibm_plex' | 'noto_naskh' | 'system';
 export type TextSizeChoice = 'small' | 'medium' | 'large';
 export type DensityChoice = 'compact' | 'standard' | 'relaxed';
-export type AccentChoice = 'blue' | 'emerald' | 'indigo' | 'amber';
+export type AccentChoice = 'violet' | 'blue' | 'emerald' | 'indigo' | 'amber';
 export type LayoutModeChoice = 'auto' | 'compact' | 'wide';
 
 export interface AppSettings {
@@ -38,8 +38,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   fontFamily: 'vazirmatn',
   textSize: 'medium',
   density: 'standard',
-  accent: 'blue',
-  activeIconColor: '#2563eb',
+  accent: 'violet',
+  activeIconColor: '#6d28d9',
   layoutMode: 'auto',
   customDurationPresets: [],
   customMissReasons: [],

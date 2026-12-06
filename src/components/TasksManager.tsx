@@ -182,7 +182,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
           <button
             type="button"
             onClick={() => setShowDomainPanel((v) => !v)}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200 dark:hover:bg-[#1A2436]"
           >
             <FolderPlus className="h-4 w-4" />
             مدیریت حوزه‌ها ({domains.length.toLocaleString('fa-IR')})
@@ -191,7 +191,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
           <button
             type="button"
             onClick={openNewForm}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
             ثبت وظیفه / هدف جدید
@@ -201,8 +201,8 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
 
       {/* Domain Management Panel */}
       {showDomainPanel && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               دسته‌بندی حوزه‌ها (تحصیلی، کاری، زندگی و موارد سفارشی)
             </h2>
@@ -219,7 +219,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
             {domains.map((dom) => (
               <div
                 key={dom.id}
-                className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700"
+                className="flex items-center gap-3 rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm dark:border-[#334155] dark:bg-[#1A2436]"
               >
                 <span className="font-medium text-slate-800 dark:text-slate-200">{dom.name}</span>
                 {!dom.isDefault && (
@@ -246,7 +246,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                 value={newDomainName}
                 onChange={(e) => setNewDomainName(e.target.value)}
                 placeholder="مثلاً: پژوهش، مهارت‌آموزی، خانواده"
-                className="mt-1 w-60 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-60 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 required
               />
             </div>
@@ -257,7 +257,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               <select
                 value={newDomainColor}
                 onChange={(e) => setNewDomainColor(e.target.value as DomainCategory['color'])}
-                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               >
                 {DOMAIN_COLORS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -280,9 +280,9 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
       {showTaskForm && (
         <form
           onSubmit={handleTaskSubmit}
-          className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+          className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
               {editingTask ? 'ویرایش وظیفه / هدف' : 'ثبت وظیفه و خروجی جدید'}
             </h2>
@@ -306,7 +306,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="مثلاً: تکمیل فصل دوم پایان‌نامه"
                 required
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               />
             </div>
 
@@ -317,7 +317,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               <select
                 value={domainId}
                 onChange={(e) => setDomainId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               >
                 {domains.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -337,7 +337,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                 onChange={(e) => setDeliverable(e.target.value)}
                 placeholder="مثلاً: فایل PDF تاییدشده، کامیت نسخه ۱.۲، رزرو نهایی"
                 required
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               />
             </div>
 
@@ -349,7 +349,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               />
             </div>
 
@@ -360,7 +360,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               >
                 <option value="high">بالا</option>
                 <option value="medium">متوسط</option>
@@ -375,7 +375,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               >
                 <option value="pending">در انتظار</option>
                 <option value="in_progress">در حال انجام</option>
@@ -392,7 +392,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="توضیحات کوتاه..."
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
               />
             </div>
           </div>
@@ -401,13 +401,13 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
             <button
               type="button"
               onClick={() => setShowTaskForm(false)}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
             >
               انصراف
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="rounded-lg bg-[var(--app-accent)] px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
             >
               {editingTask ? 'ذخیره تغییرات' : 'ثبت وظیفه'}
             </button>
@@ -416,7 +416,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
       )}
 
       {/* Filter Toolbar */}
-      <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:flex-row md:items-center dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-3.5 md:flex-row md:items-center dark:border-[#334155] dark:bg-[#1E293B]">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -449,7 +449,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value as 'all' | TaskStatus)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200"
             aria-label="فیلتر وضعیت"
           >
             <option value="all">همه وضعیت‌ها</option>
@@ -465,7 +465,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="جستجو در عنوان یا خروجی..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-none sm:w-56 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:border-[var(--app-accent)] focus:outline-none sm:w-56 dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
             />
           </div>
         </div>
@@ -473,7 +473,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
 
       {/* Tasks List */}
       {filteredTasks.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900">
+        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-white px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1E293B]">
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
             هیچ وظیفه‌ای مطابق فیلتر انتخاب‌شده یافت نشد.
           </p>
@@ -483,15 +483,15 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
           <button
             type="button"
             onClick={openNewForm}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
             ثبت اولین وظیفه
           </button>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
             {filteredTasks.map((task) => {
               const dom = domainMap.get(task.domainId);
               const isCompleted = task.status === 'completed';
@@ -499,7 +499,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               return (
                 <div
                   key={task.id}
-                  className="flex flex-col justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center dark:hover:bg-slate-800/30"
+                  className="flex flex-col justify-between gap-4 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center dark:hover:bg-[#1A2436]/60"
                 >
                   <div className="flex items-start gap-3.5">
                     <button
@@ -510,8 +510,8 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                         isCompleted
                           ? 'border-emerald-600 bg-emerald-600 text-white'
                           : task.status === 'in_progress'
-                          ? 'border-blue-600 bg-blue-50 text-blue-600 dark:bg-blue-950'
-                          : 'border-slate-300 bg-white text-transparent hover:border-slate-400 dark:border-slate-600 dark:bg-slate-800'
+                          ? 'border-[var(--app-accent)] bg-[color-mix(in_srgb,var(--app-accent)_14%,transparent)] text-[var(--app-accent)]'
+                          : 'border-slate-300 bg-white text-transparent hover:border-slate-400 dark:border-slate-600 dark:bg-[#0F172A]'
                       }`}
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -580,9 +580,12 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                           setSentNoticeId(task.id);
                           setTimeout(() => setSentNoticeId(null), 2000);
                         }}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200 dark:hover:bg-[#1A2436]"
                       >
-                        <CalendarPlus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        <CalendarPlus
+                          className="h-3.5 w-3.5"
+                          style={{ color: 'var(--app-active-icon-color)' }}
+                        />
                         {sentNoticeId === task.id ? 'به امروز اضافه شد' : 'ارسال به برنامه امروز'}
                       </button>
                     )}

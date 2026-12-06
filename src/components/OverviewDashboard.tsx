@@ -1,23 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   Clock,
   Eye,
   EyeOff,
-  Layers,
-  LayoutDashboard,
-  Lightbulb,
+  Play,
+  Sparkles,
   Target,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { AppDatabase, FixedCommitment, NavTab } from '../types';
 import { analyzeDatabaseOffline } from '../utils/assistantEngine';
 import {
+  formatJalaliDate,
   formatJalaliShort,
   getCommitmentAlertState,
   getTodayISO,
@@ -45,15 +43,13 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
   // Tree branches open/close state
   const [treeOpen, setTreeOpen] = useState<{
-    root: boolean;
-    liquidity: boolean;
+    incomes: boolean;
     commitments: boolean;
-    necessity: boolean;
+    variable: boolean;
   }>({
-    root: true,
-    liquidity: true,
+    incomes: true,
     commitments: true,
-    necessity: true,
+    variable: false,
   });
 
   const today = getTodayISO();
@@ -75,12 +71,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
   const targetMinutesToday = todayBlocks.reduce((sum, b) => sum + b.targetMinutes, 0);
   const actualMinutesToday = doneToday.reduce((sum, b) => sum + (b.actualMinutes ?? 0), 0);
+  const timeProgressPct =
+    targetMinutesToday > 0
+      ? Math.min(100, Math.round((actualMinutesToday / targetMinutesToday) * 100))
+      : 0;
 
   // Finance metrics
   const totalIncome = db.incomes.reduce((sum, i) => sum + i.amount, 0);
   const paidCommitmentsTotal = db.fixedCommitments
     .filter((c) => c.status === 'paid')
     .reduce((sum, c) => sum + c.amount, 0);
+  const allCommitmentsTotal = db.fixedCommitments.reduce((sum, c) => sum + c.amount, 0);
   const variableTotal = db.variableExpenses.reduce((sum, e) => sum + e.amount, 0);
   const cashBalance = totalIncome - paidCommitmentsTotal - variableTotal;
 
@@ -94,8 +95,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     variableTotal > 0 ? Math.round((essentialTotal / variableTotal) * 100) : 0;
   const discretionaryPct = variableTotal > 0 ? 100 - essentialPct : 0;
 
-  // Commitment alerts (overdue, due today, due within 5 days)
-  const commitmentAlerts: Array<{
+  // Commitment alerts sorted by urgency
+  const commitmentRows: Array<{
     commitment: FixedCommitment;
     severity: 'overdue' | 'due_today' | 'due_soon' | 'upcoming' | 'paid';
     label: string;
@@ -105,12 +106,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       commitment,
       ...getCommitmentAlertState(commitment, today),
     }))
-    .filter(
-      (item) =>
-        item.severity === 'overdue' ||
-        item.severity === 'due_today' ||
-        item.severity === 'due_soon'
-    )
     .sort((a, b) => a.daysDelta - b.daysDelta);
 
   const urgentTasks = db.tasks
@@ -122,7 +117,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       }
       return a.dueDate.localeCompare(b.dueDate);
     })
-    .slice(0, 5);
+    .slice(0, 4);
 
   const assistantHighlights = useMemo(() => analyzeDatabaseOffline(db).slice(0, 3), [db]);
 
@@ -131,152 +126,155 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-8">
-      {/* Page Intro + Primary Action */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
-              <LayoutDashboard
-                className="h-5 w-5"
-                style={{ color: 'var(--app-active-icon-color)' }}
-              />
-            </span>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              داشبورد مرکزی
-            </h1>
-          </div>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            نمای یکپارچه پایش امروز، تمرکز، پیام‌های دستیار هوشمند و وضعیت مالی (با کنترل نمایش)
+    <div className="flex flex-col gap-6">
+      {/* Modern Minimal Header */}
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-headline text-[26px] font-bold leading-tight text-[#0F172A] text-balance dark:text-[#F1F5F9]">
+            داشبورد مرکزی
+          </h1>
+          <p className="text-sm text-[#475569] text-pretty dark:text-[#94A3B8]">
+            {formatJalaliDate(today, true)} · خلاصه تمرکز، پایش امروز و وضعیت مالی
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('monitor')}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--app-accent)] px-5 py-2 text-sm font-semibold text-white transition-opacity duration-150 hover:opacity-90"
           >
-            <Layers className="h-4 w-4" />
-            پایش برنامه امروز ({pendingToday.length.toLocaleString('fa-IR')} در صف)
+            <Play className="h-4 w-4 fill-current" />
+            <span className="tabular-nums">
+              پایش برنامه ({pendingToday.length.toLocaleString('fa-IR')} در صف)
+            </span>
           </button>
+
           <button
             type="button"
             onClick={() => onNavigate('schedule')}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F1F5F9] dark:hover:bg-[#1A2436]"
           >
-            <CalendarDays className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-            برنامه هفته
+            <CalendarDays className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
+            <span>برنامه هفته</span>
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* 3 Primary Performance KPI Strip (Non-financial, always visible) */}
-      <section aria-label="شاخص‌های کلیدی امروز">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {/* Success vs Unfulfilled Cards */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span>وضعیت پایش امروز</span>
-              <Target className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-            </div>
-            <div className="mt-3 flex items-baseline gap-3 tabular-nums">
-              <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                <ArrowRight className="h-4 w-4" />
-                <span className="text-2xl font-bold">
-                  {doneToday.length.toLocaleString('fa-IR')}
-                </span>
-                <span className="text-xs font-medium">موفقیت</span>
-              </div>
-              <span className="text-slate-300 dark:text-slate-700">|</span>
-              <div className="flex items-center gap-1 text-rose-600 dark:text-rose-300">
-                <ArrowLeft className="h-4 w-4" />
-                <span className="text-2xl font-bold">
-                  {missedToday.length.toLocaleString('fa-IR')}
-                </span>
-                <span className="text-xs font-medium">عدم تحقق</span>
-              </div>
-            </div>
-            <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {pendingToday.length.toLocaleString('fa-IR')} کارت در انتظار · کل{' '}
-              {todayBlocks.length.toLocaleString('fa-IR')} برنامه
-            </p>
+      {/* Bento Row 1: 3 Modern KPI Cards */}
+      <section aria-label="شاخص‌های امروز" className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
+        {/* KPI 1: Monitoring Status */}
+        <article className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#475569] dark:text-[#94A3B8]">
+              پایش امروز
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D1FAE5] text-[#064E3B]">
+              <Target className="h-4 w-4" />
+            </span>
           </div>
+          <div className="flex items-baseline gap-3">
+            <span className="font-mono-num text-[28px] font-semibold leading-tight text-[#047857] tabular-nums dark:text-[#6EE7B7]">
+              {doneToday.length.toLocaleString('fa-IR')}{' '}
+              <span className="font-sans text-xs font-semibold">موفقیت</span>
+            </span>
+            <span className="text-[#E2E8F0] dark:text-[#334155]" aria-hidden="true">
+              /
+            </span>
+            <span className="font-mono-num text-[28px] font-semibold leading-tight text-[#B91C1C] tabular-nums dark:text-[#FCA5A5]">
+              {missedToday.length.toLocaleString('fa-IR')}{' '}
+              <span className="font-sans text-xs font-semibold">عدم تحقق</span>
+            </span>
+          </div>
+          <span className="text-xs text-[#475569] tabular-nums dark:text-[#94A3B8]">
+            {pendingToday.length.toLocaleString('fa-IR')} کارت در صف · کل{' '}
+            {todayBlocks.length.toLocaleString('fa-IR')} برنامه
+          </span>
+        </article>
 
-          {/* Average Focus Score */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span>میانگین امتیاز تمرکز امروز</span>
-              <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-            </div>
-            <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                {focusScoresToday.length > 0 ? formatScore(avgFocusToday) : '—'}
-              </span>
-              <span className="text-sm text-slate-500 dark:text-slate-400">از ۵</span>
-            </div>
-            <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              بر اساس {focusScoresToday.length.toLocaleString('fa-IR')} فعالیت موفق امروز
-            </p>
+        {/* KPI 2: Focus Score (Vibrant Featured Bento Card) */}
+        <article className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-[#EDE9FE] p-6 dark:border-[#334155] dark:bg-[#3730A3]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#4C1D95] dark:text-[#E0E7FF]">
+              میانگین تمرکز
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6D28D9] text-white dark:bg-[#A5B4FC] dark:text-[#1E1B4B]">
+              <Zap className="h-4 w-4" />
+            </span>
           </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-mono-num text-[28px] font-semibold leading-tight text-[#6D28D9] tabular-nums dark:text-[#A5B4FC]">
+              {focusScoresToday.length > 0 ? formatScore(avgFocusToday) : '—'}
+            </span>
+            <span className="text-sm text-[#4C1D95] tabular-nums dark:text-[#E0E7FF]">از ۵</span>
+          </div>
+          <span className="text-xs text-[#4C1D95] tabular-nums dark:text-[#E0E7FF]">
+            بر اساس {focusScoresToday.length.toLocaleString('fa-IR')} فعالیت موفق امروز
+          </span>
+        </article>
 
-          {/* Target vs Actual Time */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span>زمان هدف در برابر زمان واقعی</span>
-              <Clock className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-            </div>
-            <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                {actualMinutesToday.toLocaleString('fa-IR')}
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                / {targetMinutesToday.toLocaleString('fa-IR')} دقیقه
-              </span>
-            </div>
-            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-              <div
-                className="h-full rounded-full bg-[var(--app-accent)] transition-all"
-                style={{
-                  width: `${
-                    targetMinutesToday > 0
-                      ? Math.min(100, Math.round((actualMinutesToday / targetMinutesToday) * 100))
-                      : 0
-                  }%`,
-                }}
-              />
-            </div>
+        {/* KPI 3: Target vs Actual Time */}
+        <article className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#475569] dark:text-[#94A3B8]">
+              زمان واقعی / هدف
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFEDD5] text-[#7C2D12]">
+              <Clock className="h-4 w-4" />
+            </span>
           </div>
-        </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-mono-num text-[28px] font-semibold leading-tight text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+              {actualMinutesToday.toLocaleString('fa-IR')}
+            </span>
+            <span className="text-sm text-[#475569] tabular-nums dark:text-[#94A3B8]">
+              / {targetMinutesToday.toLocaleString('fa-IR')} دقیقه
+            </span>
+          </div>
+          <div
+            className="h-2 w-full overflow-hidden rounded-full bg-[#FFEDD5]"
+            role="progressbar"
+            aria-valuenow={timeProgressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="پیشرفت زمان هدف"
+          >
+            <div
+              className="h-full rounded-full bg-[#C2410C] transition-all"
+              style={{ width: `${timeProgressPct}%` }}
+            />
+          </div>
+        </article>
       </section>
 
-      {/* UNIFIED, PRIVACY-TOGGLED & TREE-STRUCTURED FINANCIAL SECTION */}
+      {/* Bento Row 2: Sleek Financial Privacy Strip + Collapsible Tree */}
       <section
-        aria-label="بخش یکپارچه مالی"
-        className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+        aria-label="وضعیت مالی یکپارچه"
+        className="flex flex-col gap-4 rounded-2xl border border-[#E2E8F0] bg-[#D1FAE5] p-6 dark:border-[#334155] dark:bg-[#065F46]"
       >
-        {/* Header Bar with Toggle Switch */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <Wallet className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                بخش یکپارچه وضعیت مالی
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#047857] text-white dark:bg-[#6EE7B7] dark:text-[#022C22]">
+              <Wallet className="h-5 w-5" />
+            </span>
+            <div className="flex flex-col gap-0.5">
+              <h2 className="font-headline text-base font-bold text-[#064E3B] dark:text-[#D1FAE5]">
+                وضعیت مالی یکپارچه
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#064E3B]/90 dark:text-[#D1FAE5]/90">
                 {isFinanceVisible
-                  ? 'نمای درختی و لایه‌لایه نقدینگی، اقساط سررسید و هزینه‌ها'
-                  : 'مبالغ و جزئیات مالی برای حفظ حریم شخصی و خلوتی صفحه پنهان هستند'}
+                  ? 'ساختار درختی درآمدها، تعهدات ثابت و هزینه‌های متغیر'
+                  : 'مبالغ برای حفظ حریم شخصی پنهان هستند'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {isFinanceVisible && (
               <button
                 type="button"
                 onClick={() => onNavigate('finance')}
-                className="text-xs font-medium text-[var(--app-accent)] hover:underline"
+                className="rounded-full bg-white/80 px-3.5 py-2 text-xs font-semibold text-[#064E3B] transition-colors hover:bg-white dark:bg-[#1E293B] dark:text-[#D1FAE5]"
               >
                 ورود به مدیریت مالی
               </button>
@@ -287,20 +285,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               role="switch"
               aria-checked={isFinanceVisible}
               onClick={() => setIsFinanceVisible((v) => !v)}
-              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
-                isFinanceVisible
-                  ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 dark:text-white'
-                  : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-              }`}
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#047857] px-4 py-2 text-xs font-semibold text-white transition-opacity duration-150 hover:opacity-90 dark:bg-[#6EE7B7] dark:text-[#022C22]"
             >
               {isFinanceVisible ? (
                 <>
-                  <EyeOff className="h-3.5 w-3.5" />
+                  <EyeOff className="h-4 w-4" />
                   <span>پنهان کردن اطلاعات مالی</span>
                 </>
               ) : (
                 <>
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-4 w-4" />
                   <span>نمایش اطلاعات مالی</span>
                 </>
               )}
@@ -308,202 +302,197 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           </div>
         </div>
 
-        {/* Hierarchical Tree View (Rendered only when toggled ON) */}
+        {/* Clean Expandable Financial Tree */}
         {isFinanceVisible && (
-          <div className="border-t border-slate-200 px-5 py-5 dark:border-slate-800">
-            {/* Root Tree Node */}
+          <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 dark:border-[#334155] dark:bg-[#1E293B]">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
+              <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                مانده نقدینگی و تراز خالص
+              </span>
+              <span
+                className={`font-mono-num text-sm font-semibold tabular-nums ${
+                  cashBalance >= 0
+                    ? 'text-[#047857] dark:text-[#6EE7B7]'
+                    : 'text-[#B91C1C] dark:text-[#FCA5A5]'
+                }`}
+              >
+                {cashBalance >= 0 ? '+' : ''}
+                {formatCurrency(cashBalance)}
+              </span>
+            </div>
+
+            {/* Branch 1: Incomes */}
             <div>
               <button
                 type="button"
-                onClick={() => toggleBranch('root')}
-                className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3.5 py-2.5 text-right text-sm font-bold text-slate-900 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-white dark:hover:bg-slate-800"
+                onClick={() => toggleBranch('incomes')}
+                aria-expanded={treeOpen.incomes}
+                className="flex w-full items-center justify-between py-1.5 text-[#0F172A] dark:text-[#F1F5F9]"
               >
                 <span className="flex items-center gap-2">
-                  {treeOpen.root ? (
-                    <ChevronDown className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
+                  {treeOpen.incomes ? (
+                    <ChevronDown className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
                   ) : (
-                    <ChevronLeft className="h-4 w-4 text-slate-400" />
+                    <ChevronLeft className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
                   )}
-                  <span>وضعیت مالی کلی (شاخه اصلی)</span>
+                  <span className="text-xs font-semibold">درآمدهای ثبت‌شده</span>
                 </span>
-                <span className="text-xs font-bold tabular-nums text-slate-700 dark:text-slate-300">
-                  مانده نقدینگی: {formatCurrency(cashBalance)}
+                <span className="font-mono-num text-xs font-semibold text-[#047857] tabular-nums dark:text-[#6EE7B7]">
+                  +{formatCurrency(totalIncome)}
                 </span>
               </button>
 
-              {treeOpen.root && (
-                <div className="mt-3 space-y-4 border-r border-slate-200 pr-4 mr-3 dark:border-slate-700">
-                  {/* Branch 1: Liquidity & Cash Flow */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBranch('liquidity')}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-sm font-bold text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800/40"
-                    >
-                      <span className="flex items-center gap-2">
-                        {treeOpen.liquidity ? (
-                          <ChevronDown className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-                        ) : (
-                          <ChevronLeft className="h-4 w-4 text-slate-400" />
-                        )}
-                        <span>۱. مانده نقدینگی و جریان ورودی/خروجی</span>
-                      </span>
-                      <span
-                        className={`text-sm font-bold tabular-nums ${
-                          cashBalance >= 0
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {formatCurrency(cashBalance)}
-                      </span>
-                    </button>
-
-                    {treeOpen.liquidity && (
-                      <div className="mt-1.5 space-y-1.5 border-r border-slate-200 pr-4 mr-3 text-xs dark:border-slate-700">
-                        <div className="flex items-center justify-between py-1.5 text-slate-600 dark:text-slate-300">
-                          <span>مجموع ورودی‌ها (درآمد ثبت‌شده)</span>
-                          <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-                            + {formatCurrency(totalIncome)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between py-1.5 text-slate-600 dark:text-slate-300">
-                          <span>اقساط و تعهدات ثابت پرداخت‌شده</span>
-                          <span className="font-semibold text-slate-800 tabular-nums dark:text-slate-200">
-                            - {formatCurrency(paidCommitmentsTotal)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between py-1.5 text-slate-600 dark:text-slate-300">
-                          <span>مجموع هزینه‌های غیرثابت (متغیر)</span>
-                          <span className="font-semibold text-slate-800 tabular-nums dark:text-slate-200">
-                            - {formatCurrency(variableTotal)}
-                          </span>
-                        </div>
+              {treeOpen.incomes && (
+                <div className="flex flex-col gap-1 pr-6 pt-1.5">
+                  {db.incomes.length === 0 ? (
+                    <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                      درآمدی ثبت نشده است.
+                    </span>
+                  ) : (
+                    db.incomes.map((inc) => (
+                      <div key={inc.id} className="flex items-center justify-between py-1">
+                        <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                          {inc.source}
+                        </span>
+                        <span className="font-mono-num text-xs font-medium text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+                          {formatCurrency(inc.amount)}
+                        </span>
                       </div>
-                    )}
-                  </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
 
-                  {/* Branch 2: Fixed Commitments & Reminders */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBranch('commitments')}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-sm font-bold text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800/40"
-                    >
-                      <span className="flex items-center gap-2">
-                        {treeOpen.commitments ? (
-                          <ChevronDown className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-                        ) : (
-                          <ChevronLeft className="h-4 w-4 text-slate-400" />
-                        )}
-                        <span>۲. اقساط و تعهدات نزدیک به سررسید یا معوق</span>
-                      </span>
-                      <span className="text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-400">
-                        {commitmentAlerts.length.toLocaleString('fa-IR')} مورد نیازمند توجه
-                      </span>
-                    </button>
+            {/* Branch 2: Fixed Commitments & Reminders */}
+            <div className="border-t border-[#E2E8F0] pt-3 dark:border-[#334155]">
+              <button
+                type="button"
+                onClick={() => toggleBranch('commitments')}
+                aria-expanded={treeOpen.commitments}
+                className="flex w-full items-center justify-between py-1.5 text-[#0F172A] dark:text-[#F1F5F9]"
+              >
+                <span className="flex items-center gap-2">
+                  {treeOpen.commitments ? (
+                    <ChevronDown className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
+                  ) : (
+                    <ChevronLeft className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
+                  )}
+                  <span className="text-xs font-semibold">هزینه‌های ثابت و یادآور اقساط</span>
+                </span>
+                <span className="font-mono-num text-xs font-semibold text-[#B91C1C] tabular-nums dark:text-[#FCA5A5]">
+                  -{formatCurrency(allCommitmentsTotal)}
+                </span>
+              </button>
 
-                    {treeOpen.commitments && (
-                      <div className="mt-1.5 space-y-2 border-r border-slate-200 pr-4 mr-3 dark:border-slate-700">
-                        {commitmentAlerts.length === 0 ? (
-                          <p className="py-2 text-xs text-slate-500 dark:text-slate-400">
-                            هیچ قسط معوق یا نزدیک به سررسیدی در ۵ روز آینده وجود ندارد.
-                          </p>
-                        ) : (
-                          commitmentAlerts.map(({ commitment, severity, label }) => (
-                            <div
-                              key={commitment.id}
-                              className="flex flex-col justify-between gap-2 py-1.5 sm:flex-row sm:items-center"
+              {treeOpen.commitments && (
+                <div className="flex flex-col gap-1.5 pr-6 pt-1.5">
+                  {commitmentRows.length === 0 ? (
+                    <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                      تعهد ثابتی ثبت نشده است.
+                    </span>
+                  ) : (
+                    commitmentRows.map(({ commitment, severity, label }) => {
+                      const isUrgent =
+                        severity === 'overdue' ||
+                        severity === 'due_today' ||
+                        severity === 'due_soon';
+                      return (
+                        <div
+                          key={commitment.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-1"
+                        >
+                          <div className="flex items-center gap-2 text-xs">
+                            <span
+                              className={
+                                isUrgent
+                                  ? 'font-medium text-[#B91C1C] dark:text-[#FCA5A5]'
+                                  : 'text-[#475569] dark:text-[#94A3B8]'
+                              }
                             >
-                              <div className="text-xs">
-                                <span className="font-semibold text-slate-900 dark:text-white">
-                                  {commitment.title}
-                                </span>
-                                <span className="mx-1.5 text-slate-400">·</span>
-                                <span
-                                  className={`font-semibold ${
-                                    severity === 'overdue'
-                                      ? 'text-rose-600 dark:text-rose-400'
-                                      : 'text-amber-700 dark:text-amber-400'
-                                  }`}
-                                >
-                                  {label}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-3">
-                                <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-                                  {formatCurrency(commitment.amount)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => onMarkCommitmentPaid(commitment.id)}
-                                  className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
-                                >
-                                  ثبت پرداخت
-                                </button>
-                              </div>
-                            </div>
-                          ))
-                        )}
+                              {commitment.title} ({label})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`font-mono-num text-xs font-medium tabular-nums ${
+                                isUrgent
+                                  ? 'text-[#B91C1C] dark:text-[#FCA5A5]'
+                                  : 'text-[#0F172A] dark:text-[#F1F5F9]'
+                              }`}
+                            >
+                              {formatCurrency(commitment.amount)}
+                            </span>
+                            {commitment.status !== 'paid' && (
+                              <button
+                                type="button"
+                                onClick={() => onMarkCommitmentPaid(commitment.id)}
+                                className="rounded-full bg-[#047857] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:opacity-90 dark:bg-[#6EE7B7] dark:text-[#022C22]"
+                              >
+                                ثبت پرداخت
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Branch 3: Variable Expenses (Essential vs Discretionary) */}
+            <div className="border-t border-[#E2E8F0] pt-3 dark:border-[#334155]">
+              <button
+                type="button"
+                onClick={() => toggleBranch('variable')}
+                aria-expanded={treeOpen.variable}
+                className="flex w-full items-center justify-between py-1.5 text-[#0F172A] dark:text-[#F1F5F9]"
+              >
+                <span className="flex items-center gap-2">
+                  {treeOpen.variable ? (
+                    <ChevronDown className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
+                  ) : (
+                    <ChevronLeft className="h-4 w-4 text-[#475569] dark:text-[#94A3B8]" />
+                  )}
+                  <span className="text-xs font-semibold">هزینه‌های متغیر (ضروری و اختیاری)</span>
+                </span>
+                <span className="font-mono-num text-xs font-semibold text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+                  -{formatCurrency(variableTotal)}
+                </span>
+              </button>
+
+              {treeOpen.variable && (
+                <div className="flex flex-col gap-2 pr-6 pt-2">
+                  {variableTotal > 0 && (
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9] dark:bg-[#1A2436]">
+                      <div className="flex h-full w-full">
+                        <div
+                          className="h-full bg-[#0369A1]"
+                          style={{ width: `${essentialPct}%` }}
+                        />
+                        <div
+                          className="h-full bg-[#C2410C]"
+                          style={{ width: `${discretionaryPct}%` }}
+                        />
                       </div>
-                    )}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                      ضروری ({formatPercent(essentialTotal, variableTotal)})
+                    </span>
+                    <span className="font-mono-num text-xs font-medium text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+                      {formatCurrency(essentialTotal)}
+                    </span>
                   </div>
-
-                  {/* Branch 3: Essential vs Discretionary Breakdown */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBranch('necessity')}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-sm font-bold text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800/40"
-                    >
-                      <span className="flex items-center gap-2">
-                        {treeOpen.necessity ? (
-                          <ChevronDown className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-                        ) : (
-                          <ChevronLeft className="h-4 w-4 text-slate-400" />
-                        )}
-                        <span>۳. تفکیک هزینه‌های ضروری و اختیاری</span>
-                      </span>
-                      <span className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                        {formatPercent(essentialTotal, variableTotal)} ضروری /{' '}
-                        {formatPercent(discretionaryTotal, variableTotal)} اختیاری
-                      </span>
-                    </button>
-
-                    {treeOpen.necessity && (
-                      <div className="mt-2 space-y-2.5 border-r border-slate-200 pr-4 mr-3 dark:border-slate-700">
-                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                          {variableTotal > 0 && (
-                            <div className="flex h-full w-full">
-                              <div
-                                className="h-full bg-blue-600 dark:bg-blue-500"
-                                style={{ width: `${essentialPct}%` }}
-                              />
-                              <div
-                                className="h-full bg-amber-500 dark:bg-amber-400"
-                                style={{ width: `${discretionaryPct}%` }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-blue-700 dark:text-blue-400">
-                            هزینه‌های ضروری ({formatPercent(essentialTotal, variableTotal)})
-                          </span>
-                          <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                            {formatCurrency(essentialTotal)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-amber-700 dark:text-amber-400">
-                            هزینه‌های اختیاری ({formatPercent(discretionaryTotal, variableTotal)})
-                          </span>
-                          <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                            {formatCurrency(discretionaryTotal)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-xs text-[#475569] dark:text-[#94A3B8]">
+                      اختیاری ({formatPercent(discretionaryTotal, variableTotal)})
+                    </span>
+                    <span className="font-mono-num text-xs font-medium text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+                      {formatCurrency(discretionaryTotal)}
+                    </span>
                   </div>
                 </div>
               )}
@@ -512,139 +501,156 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         )}
       </section>
 
-      {/* Bottom 2-Column Workspace: Offline Smart Assistant + Priority Tasks */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Offline Smart Assistant Summary */}
-        <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Lightbulb className="h-4 w-4" style={{ color: 'var(--app-active-icon-color)' }} />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+      {/* Bento Row 3: Two Clean Bento Panels (Divide-y Rows) */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        {/* Right Panel (7 cols): Offline Smart Assistant */}
+        <section
+          aria-label="دستیار هوشمند آفلاین"
+          className="flex flex-col gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-6 lg:col-span-7 dark:border-[#334155] dark:bg-[#1E293B]"
+        >
+          <header className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EDE9FE] text-[#6D28D9] dark:bg-[#3730A3] dark:text-[#A5B4FC]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h2 className="font-headline text-base font-bold text-[#0F172A] dark:text-[#F1F5F9]">
                 پیام‌های دستیار هوشمند آفلاین
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('assistant')}
-              className="text-xs font-medium text-[var(--app-accent)] hover:underline"
+              className="text-xs font-semibold text-[#6D28D9] hover:underline dark:text-[#A5B4FC]"
             >
-              مشاهده همه تحلیل‌ها
+              همه تحلیل‌ها
             </button>
-          </div>
+          </header>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
             {assistantHighlights.map((item) => (
-              <div
+              <article
                 key={item.id}
-                className="flex flex-col justify-between gap-3 px-5 py-3.5 sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
               >
-                <div>
-                  <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm">
                     <span
-                      className={`font-bold ${
+                      className={`text-xs font-semibold ${
                         item.severity === 'alert'
-                          ? 'text-rose-600 dark:text-rose-400'
+                          ? 'text-[#B91C1C] dark:text-[#FCA5A5]'
                           : item.severity === 'warning'
-                          ? 'text-amber-700 dark:text-amber-400'
+                          ? 'text-[#C2410C] dark:text-[#FDBA74]'
                           : item.severity === 'positive'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-blue-700 dark:text-blue-400'
+                          ? 'text-[#047857] dark:text-[#6EE7B7]'
+                          : 'text-[#6D28D9] dark:text-[#A5B4FC]'
                       }`}
                     >
                       {item.category}
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{item.title}</span>
+                    <span className="text-[#CBD5E1] dark:text-[#475569]" aria-hidden="true">
+                      ·
+                    </span>
+                    <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                      {item.title}
+                    </h3>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{item.message}</p>
+                  <p className="text-xs text-[#475569] text-pretty dark:text-[#94A3B8]">
+                    {item.message}
+                  </p>
                 </div>
                 {item.actionTab && item.actionLabel && (
                   <button
                     type="button"
                     onClick={() => onNavigate(item.actionTab!)}
-                    className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    className="shrink-0 whitespace-nowrap rounded-full bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors duration-150 hover:bg-[#E2E8F0] dark:bg-[#1A2436] dark:text-[#F1F5F9] dark:hover:bg-[#263349]"
                   >
                     {item.actionLabel}
                   </button>
                 )}
-              </div>
+              </article>
             ))}
           </div>
         </section>
 
-        {/* Priority Tasks & Deliverables */}
-        <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              خروجی‌ها و تسک‌های اولویت‌دار
+        {/* Left Panel (5 cols): Priority Deliverables */}
+        <section
+          aria-label="خروجی‌ها و تسک‌های اولویت‌دار"
+          className="flex flex-col gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-6 lg:col-span-5 dark:border-[#334155] dark:bg-[#1E293B]"
+        >
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="font-headline text-base font-bold text-[#0F172A] dark:text-[#F1F5F9]">
+              خروجی‌های اولویت‌دار
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('tasks')}
-              className="text-xs font-medium text-[var(--app-accent)] hover:underline"
+              className="text-xs font-semibold text-[#6D28D9] hover:underline dark:text-[#A5B4FC]"
             >
               همه وظایف
             </button>
-          </div>
+          </header>
 
           {urgentTasks.length === 0 ? (
-            <div className="px-5 py-10 text-center">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            <div className="py-8 text-center">
+              <p className="text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
                 همه وظایف تکمیل شده‌اند یا تسکی ثبت نشده است.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('tasks')}
-                className="mt-3 rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90"
+                className="mt-3 rounded-full bg-[var(--app-accent)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
               >
                 ثبت هدف یا تسک جدید
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
               {urgentTasks.map((task) => (
-                <div key={task.id} className="px-5 py-3.5">
+                <article
+                  key={task.id}
+                  className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0"
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
                       {task.title}
                     </h3>
                     <span
-                      className={`shrink-0 text-xs font-medium ${
+                      className={`shrink-0 text-[11px] font-semibold ${
                         task.priority === 'high'
-                          ? 'text-rose-600 dark:text-rose-400'
+                          ? 'text-[#B91C1C] dark:text-[#FCA5A5]'
                           : task.priority === 'medium'
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-[#C2410C] dark:text-[#FDBA74]'
+                          : 'text-[#475569] dark:text-[#94A3B8]'
                       }`}
                     >
                       {task.priority === 'high'
-                        ? 'اولویت بالا'
+                        ? 'بالا'
                         : task.priority === 'medium'
                         ? 'متوسط'
                         : 'پایین'}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="text-xs text-[#475569] text-pretty dark:text-[#94A3B8]">
                     خروجی: {task.deliverable}
                   </p>
-                  <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span>{domainMap.get(task.domainId) ?? 'سایر'}</span>
+                  <div className="flex items-center gap-2 text-[11px] text-[#475569] tabular-nums dark:text-[#94A3B8]">
+                    <span className="font-semibold text-[#0369A1] dark:text-[#7DD3FC]">
+                      {domainMap.get(task.domainId) ?? 'سایر'}
+                    </span>
                     <span aria-hidden="true">·</span>
-                    <span>ددلاین: {formatJalaliShort(task.dueDate)}</span>
+                    <span>{formatJalaliShort(task.dueDate)}</span>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}
 
-          <div className="border-t border-slate-200 bg-slate-50/70 px-5 py-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-            <div className="flex items-center justify-between">
-              <span>مجموع زمان برنامه‌ریزی‌شده امروز:</span>
-              <span className="font-semibold text-slate-900 tabular-nums dark:text-white">
-                {formatMinutesToPersian(targetMinutesToday)}
-              </span>
-            </div>
-          </div>
+          <footer className="flex items-center justify-between border-t border-[#E2E8F0] pt-3 text-xs dark:border-[#334155]">
+            <span className="text-[#475569] dark:text-[#94A3B8]">برنامه‌ریزی‌شده امروز:</span>
+            <span className="font-semibold text-[#0F172A] tabular-nums dark:text-[#F1F5F9]">
+              {formatMinutesToPersian(targetMinutesToday)}
+            </span>
+          </footer>
         </section>
       </div>
     </div>

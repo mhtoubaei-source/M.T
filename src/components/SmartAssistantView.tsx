@@ -83,16 +83,16 @@ export const SmartAssistantView: React.FC<SmartAssistantViewProps> = ({
       </div>
 
       {/* Category Filter */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-white p-2 dark:border-[#334155] dark:bg-[#1E293B]">
         {CATEGORIES.map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               selectedCategory === cat
                 ? 'bg-[var(--app-accent)] text-white'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]'
             }`}
           >
             {cat}
@@ -102,7 +102,7 @@ export const SmartAssistantView: React.FC<SmartAssistantViewProps> = ({
 
       {/* Insights List */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+        <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-white p-10 text-center text-sm text-slate-500 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-400">
           در این دسته‌بندی موردی برای نمایش وجود ندارد.
         </div>
       ) : (
@@ -138,7 +138,7 @@ export const SmartAssistantView: React.FC<SmartAssistantViewProps> = ({
             return (
               <article
                 key={item.id}
-                className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]"
               >
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                   <div className="flex items-start gap-3">

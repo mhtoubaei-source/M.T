@@ -256,7 +256,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
         <button
           type="button"
           onClick={openNewForm}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--app-accent)] px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
         >
           <Plus className="h-4 w-4" />
           {subTab === 'income'
@@ -269,7 +269,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
       {/* 4 Financial Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#334155] dark:bg-[#1E293B]">
           <span className="text-xs text-slate-500 dark:text-slate-400">مانده نقدینگی</span>
           <div
             className={`mt-1.5 text-xl font-bold tabular-nums ${
@@ -281,13 +281,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             {formatCurrency(cashBalance)}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#334155] dark:bg-[#1E293B]">
           <span className="text-xs text-slate-500 dark:text-slate-400">مجموع ورودی‌ها (درآمد)</span>
           <div className="mt-1.5 text-xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
             {formatCurrency(totalIncome)}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#334155] dark:bg-[#1E293B]">
           <span className="text-xs text-slate-500 dark:text-slate-400">تعهدات ثابت (مانده / کل)</span>
           <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
             {formatCurrency(totalFixedPending)}
@@ -296,7 +296,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             پرداخت‌شده: {formatCurrency(totalFixedPaid)}
           </span>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#334155] dark:bg-[#1E293B]">
           <span className="text-xs text-slate-500 dark:text-slate-400">مجموع هزینه‌های متغیر</span>
           <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
             {formatCurrency(totalVariable)}
@@ -328,17 +328,17 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       )}
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
         <button
           type="button"
           onClick={() => {
             setSubTab('variable');
             setShowForm(false);
           }}
-          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'variable'
               ? 'bg-[var(--app-accent)] text-white'
-              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-[#1E293B] dark:text-slate-300 dark:hover:bg-[#1A2436]'
           }`}
         >
           خروجی‌های متغیر ({variableExpenses.length.toLocaleString('fa-IR')})
@@ -349,10 +349,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             setSubTab('fixed');
             setShowForm(false);
           }}
-          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'fixed'
               ? 'bg-[var(--app-accent)] text-white'
-              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-[#1E293B] dark:text-slate-300 dark:hover:bg-[#1A2436]'
           }`}
         >
           اقساط و خروجی‌های ثابت ({fixedCommitments.length.toLocaleString('fa-IR')})
@@ -363,10 +363,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             setSubTab('income');
             setShowForm(false);
           }}
-          className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'income'
               ? 'bg-[var(--app-accent)] text-white'
-              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-[#1E293B] dark:text-slate-300 dark:hover:bg-[#1A2436]'
           }`}
         >
           ورودی‌ها و درآمدها ({incomes.length.toLocaleString('fa-IR')})
@@ -375,8 +375,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
       {/* Dynamic Add / Edit Form */}
       {showForm && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
               {subTab === 'income'
                 ? editingIncome
@@ -411,7 +411,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   onChange={(e) => setIncSource(e.target.value)}
                   placeholder="مثلاً: حقوق، پروژه، کمک‌هزینه"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -425,7 +425,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   onChange={(e) => setIncAmount(e.target.value)}
                   placeholder="مثلاً: 15000000"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -436,7 +436,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   type="date"
                   value={incDate}
                   onChange={(e) => setIncDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div className="md:col-span-3">
@@ -448,7 +448,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   value={incDesc}
                   onChange={(e) => setIncDesc(e.target.value)}
                   placeholder="توضیحات اختیاری..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2 md:col-span-3">
@@ -481,7 +481,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   onChange={(e) => setFixTitle(e.target.value)}
                   placeholder="مثلاً: قسط وام مسکن، اجاره، اینترنت"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -494,7 +494,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   value={fixAmount}
                   onChange={(e) => setFixAmount(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -508,7 +508,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   value={fixDueDay}
                   onChange={(e) => setFixDueDay(Number(e.target.value))}
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -518,7 +518,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 <select
                   value={fixCategory}
                   onChange={(e) => setFixCategory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 >
                   {FIXED_COMMITMENT_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -534,7 +534,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 <select
                   value={fixStatus}
                   onChange={(e) => setFixStatus(e.target.value as 'paid' | 'pending')}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 >
                   <option value="pending">در انتظار پرداخت</option>
                   <option value="paid">پرداخت‌شده</option>
@@ -548,20 +548,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   type="text"
                   value={fixNotes}
                   onChange={(e) => setFixNotes(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2 md:col-span-3">
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                  className="rounded-lg bg-[var(--app-accent)] px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   {editingFixed ? 'ذخیره تغییرات' : 'ثبت تعهد ثابت'}
                 </button>
@@ -581,7 +581,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   onChange={(e) => setVarTitle(e.target.value)}
                   placeholder="مثلاً: خرید سوپرمارکت، اسنپ، کتاب"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -594,7 +594,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   value={varAmount}
                   onChange={(e) => setVarAmount(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -605,7 +605,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   type="date"
                   value={varDate}
                   onChange={(e) => setVarDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div>
@@ -615,7 +615,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 <select
                   value={varCategory}
                   onChange={(e) => setVarCategory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 >
                   {EXPENSE_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -634,8 +634,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                     onClick={() => setVarNecessity('essential')}
                     className={`rounded-lg border py-2 text-xs font-bold transition-colors ${
                       varNecessity === 'essential'
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-[var(--app-accent)] bg-[var(--app-accent)] text-white'
+                        : 'border-[#E2E8F0] bg-white text-slate-700 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200'
                     }`}
                   >
                     ضروری
@@ -646,7 +646,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                     className={`rounded-lg border py-2 text-xs font-bold transition-colors ${
                       varNecessity === 'discretionary'
                         ? 'border-amber-600 bg-amber-600 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        : 'border-[#E2E8F0] bg-white text-slate-700 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200'
                     }`}
                   >
                     اختیاری
@@ -661,20 +661,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   type="text"
                   value={varDesc}
                   onChange={(e) => setVarDesc(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2 md:col-span-3">
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                  className="rounded-lg bg-[var(--app-accent)] px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   {editingVar ? 'ذخیره تغییرات' : 'ثبت هزینه'}
                 </button>
@@ -687,7 +687,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       {/* TAB 1: VARIABLE EXPENSES */}
       {subTab === 'variable' && (
         <div className="space-y-4">
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:flex-row md:items-center dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-3.5 md:flex-row md:items-center dark:border-[#334155] dark:bg-[#1E293B]">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -703,7 +703,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     necessityFilter === opt.id
                       ? 'bg-[var(--app-accent)] text-white'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]'
                   }`}
                 >
                   {opt.label}
@@ -715,7 +715,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200"
               >
                 <option value="all">همه دسته‌بندی‌ها</option>
                 {EXPENSE_CATEGORIES.map((c) => (
@@ -732,20 +732,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="جستجو..."
-                  className="w-48 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="w-48 rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] py-1.5 pr-8 pl-3 text-xs text-slate-900 focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]">
             {filteredVariable.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
                 هزینه‌ای با این مشخصات ثبت نشده است.
               </div>
             ) : (
               <table className="w-full text-right text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                <thead className="border-b border-[#E2E8F0] bg-[#F1F5F9]/80 text-xs font-semibold text-slate-600 dark:border-[#334155] dark:bg-[#1A2436] dark:text-slate-300">
                   <tr>
                     <th className="px-4 py-3">عنوان هزینه</th>
                     <th className="px-4 py-3">دسته‌بندی</th>
@@ -755,9 +755,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                     <th className="px-4 py-3 text-left">عملیات</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
                   {filteredVariable.map((exp) => (
-                    <tr key={exp.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <tr key={exp.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A2436]/60">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {exp.title}
@@ -819,14 +819,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
       {/* TAB 2: FIXED COMMITMENTS & INSTALLMENT REMINDERS */}
       {subTab === 'fixed' && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]">
           {fixedCommitments.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
               قسط یا تعهد ثابتی ثبت نشده است.
             </div>
           ) : (
             <table className="w-full text-right text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+              <thead className="border-b border-[#E2E8F0] bg-[#F1F5F9]/80 text-xs font-semibold text-slate-600 dark:border-[#334155] dark:bg-[#1A2436] dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3">عنوان تعهد / قسط</th>
                   <th className="px-4 py-3">دسته‌بندی</th>
@@ -836,11 +836,11 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   <th className="px-4 py-3 text-left">عملیات</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
                 {fixedCommitments.map((item) => {
                   const alert = getCommitmentAlertState(item, today);
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A2436]/60">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {item.title}
@@ -918,14 +918,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
       {/* TAB 3: INCOMES */}
       {subTab === 'income' && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]">
           {incomes.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
               هنوز درآمدی ثبت نشده است.
             </div>
           ) : (
             <table className="w-full text-right text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+              <thead className="border-b border-[#E2E8F0] bg-[#F1F5F9]/80 text-xs font-semibold text-slate-600 dark:border-[#334155] dark:bg-[#1A2436] dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3">منبع درآمد</th>
                   <th className="px-4 py-3">توضیحات</th>
@@ -934,11 +934,11 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   <th className="px-4 py-3 text-left">عملیات</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
                 {[...incomes]
                   .sort((a, b) => b.date.localeCompare(a.date))
                   .map((inc) => (
-                    <tr key={inc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <tr key={inc.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A2436]/60">
                       <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                         {inc.source}
                       </td>

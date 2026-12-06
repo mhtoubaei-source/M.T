@@ -409,11 +409,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Date Switcher */}
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#1E293B]">
             <button
               type="button"
               onClick={() => onSelectDate(addDaysISO(selectedDate, -1))}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]"
               aria-label="روز قبل"
             >
               <ChevronRight className="h-4 w-4" />
@@ -430,7 +430,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             <button
               type="button"
               onClick={() => onSelectDate(addDaysISO(selectedDate, 1))}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]"
               aria-label="روز بعد"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -440,7 +440,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectDate(todayISO)}
-                className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                className="rounded-full bg-[#F1F5F9] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-[#0F172A] dark:text-slate-200"
               >
                 امروز
               </button>
@@ -450,7 +450,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <button
             type="button"
             onClick={openUnplannedForm}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200 dark:hover:bg-[#1A2436]"
           >
             <Zap className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             ثبت فعالیت خارج از برنامه
@@ -459,7 +459,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <button
             type="button"
             onClick={onOpenSchedule}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             <CalendarDays className="h-4 w-4" />
             تنظیم برنامه هفته
@@ -468,7 +468,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       </div>
 
       {/* Selected Jalali Date + Quick Undo Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 dark:border-[#334155] dark:bg-[#1E293B]">
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="font-bold text-slate-900 dark:text-white">
             {formatJalaliDate(selectedDate, true)}
@@ -513,8 +513,8 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
       {/* Add / Edit Modal Form */}
       {showAddModal && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
               {showAddModal === 'unplanned'
                 ? 'ثبت سریع فعالیت خارج از برنامه'
@@ -543,7 +543,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder="مثلاً: ۷:۰۰ تا ۸:۰۰ - کلاس الگوریتم"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
 
@@ -554,7 +554,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                 <select
                   value={formDomainId}
                   onChange={(e) => setFormDomainId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 >
                   {domains.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -574,7 +574,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   max={600}
                   value={formTargetMinutes}
                   onChange={(e) => setFormTargetMinutes(Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
 
@@ -595,7 +595,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         formEndTime
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
                     {HOURS_1_TO_24.map((h) => (
                       <option key={h} value={h}>
@@ -612,7 +612,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         formEndTime
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
                     {MINUTES_STEP.map((m) => (
                       <option key={m} value={m}>
@@ -640,7 +640,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         `${e.target.value}:${(formEndTime || '10:00').split(':')[1] || '00'}`
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
                     {HOURS_1_TO_24.map((h) => (
                       <option key={h} value={h}>
@@ -657,7 +657,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         `${(formEndTime || '10:00').split(':')[0] || '10'}:${e.target.value}`
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
                     {MINUTES_STEP.map((m) => (
                       <option key={m} value={m}>
@@ -677,7 +677,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   value={formDeliverable}
                   onChange={(e) => setFormDeliverable(e.target.value)}
                   placeholder="مثلاً: اتمام بخش دوم و نوشتن جمع‌بندی"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
 
@@ -685,13 +685,13 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddModal(null)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                  className="rounded-lg bg-[var(--app-accent)] px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   {editingBlock ? 'ذخیره تغییرات' : 'افزودن کارت به تایم‌لاین'}
                 </button>
@@ -709,7 +709,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder="مثلاً: پاسخ فوری به ایمیل استاد یا رفع مشکل سیستم"
                   required
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
 
@@ -720,7 +720,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                 <select
                   value={formDomainId}
                   onChange={(e) => setFormDomainId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 >
                   {domains.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -740,7 +740,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   max={600}
                   value={formUnplannedMinutes}
                   onChange={(e) => setFormUnplannedMinutes(Number(e.target.value))}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                 />
               </div>
 
@@ -840,7 +840,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -40 }}
                     transition={{ duration: 0.2 }}
-                    className="rounded-lg border border-rose-200/90 bg-white p-3.5 dark:border-rose-900/50 dark:bg-slate-900"
+                    className="rounded-lg border border-rose-200/90 bg-white p-3.5 dark:border-rose-900/50 dark:bg-[#1E293B]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">
@@ -895,7 +895,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
         {/* PHYSICAL CENTER COLUMN: FLOATING RECTANGULAR CARDS */}
         <section dir="rtl" className="order-1 space-y-4 lg:order-2 lg:col-span-6">
           {pendingBlocks.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900">
+            <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-white px-6 py-14 text-center dark:border-[#334155] dark:bg-[#1E293B]">
               <p className="text-base font-bold text-slate-800 dark:text-slate-200">
                 {dayBlocks.length === 0
                   ? 'هنوز برنامه‌ای برای این تاریخ نوشته نشده است'
@@ -978,7 +978,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/50'
                         : isFlyingLeft || isDraggingLeft
                         ? 'border-rose-400 bg-rose-50/70 dark:border-rose-500 dark:bg-rose-950/50'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+                        : 'border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]'
                     }`}
                   >
                     {/* Physical 3-Zone Rectangular Floating Card: Left Option (عدم تحقق برنامه) | Center Content | Right Option (موفقیت) */}
@@ -1112,7 +1112,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors tabular-nums ${
                                         isSelected
                                           ? 'border-emerald-600 bg-emerald-600 text-white'
-                                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200 dark:hover:bg-slate-800'
                                       }`}
                                     >
                                       <span>{preset.label}</span>
@@ -1223,7 +1223,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                   className={`rounded-lg border py-2 text-center text-xs font-bold transition-colors tabular-nums ${
                                     focusScoreInput === score
                                       ? 'border-emerald-600 bg-emerald-600 text-white'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200'
                                   }`}
                                 >
                                   {score.toLocaleString('fa-IR')}
@@ -1285,7 +1285,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                     selected
                                       ? 'border-rose-600 bg-rose-600 text-white'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200'
                                   }`}
                                 >
                                   <span>{tag}</span>
@@ -1425,7 +1425,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 40 }}
                     transition={{ duration: 0.2 }}
-                    className="rounded-lg border border-emerald-200 bg-white p-3.5 dark:border-emerald-900/60 dark:bg-slate-900"
+                    className="rounded-xl border border-emerald-200 bg-white p-3.5 dark:border-emerald-900/60 dark:bg-[#1E293B]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">

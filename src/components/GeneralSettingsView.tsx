@@ -51,6 +51,7 @@ const FONT_OPTIONS: Array<{ id: FontChoice; label: string; sample: string }> = [
 ];
 
 const ACCENT_OPTIONS: Array<{ id: AccentChoice; label: string; hex: string }> = [
+  { id: 'violet', label: 'بنفش مدرن', hex: '#6d28d9' },
   { id: 'blue', label: 'آبی کلاسیک', hex: '#2563eb' },
   { id: 'emerald', label: 'سبز زمردی', hex: '#059669' },
   { id: 'indigo', label: 'نیلی عمیق', hex: '#4f46e5' },
@@ -58,9 +59,9 @@ const ACCENT_OPTIONS: Array<{ id: AccentChoice; label: string; hex: string }> = 
 ];
 
 const ACTIVE_ICON_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
+  { hex: '#6d28d9', label: 'بنفش مدرن' },
   { hex: '#2563eb', label: 'آبی روشن' },
   { hex: '#059669', label: 'سبز زمردی' },
-  { hex: '#7c3aed', label: 'بنفش' },
   { hex: '#db2777', label: 'سرخابی' },
   { hex: '#ea580c', label: 'نارنجی' },
   { hex: '#0891b2', label: 'فیروزه‌ای' },
@@ -113,7 +114,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
         <button
           type="button"
           onClick={() => onUpdateSettings({ ...DEFAULT_APP_SETTINGS })}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200 dark:hover:bg-[#1A2436]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           بازگردانی تنظیمات پیش‌فرض
@@ -121,8 +122,8 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
       </div>
 
       {/* Automatic Device Detection & Layout Mode */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]">
+        <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
           {deviceProfile.detectedType === 'mobile' ? (
             <Smartphone className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
           ) : (
@@ -134,7 +135,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40 lg:col-span-5">
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F1F5F9]/70 p-4 dark:border-[#334155] dark:bg-[#1A2436] lg:col-span-5">
             <div className="text-xs text-slate-500 dark:text-slate-400">دستگاه شناسایی‌شده فعلی:</div>
             <div className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
               {deviceProfile.label}
@@ -186,8 +187,8 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
       </section>
 
       {/* Typography, Density & Appearance */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]">
+        <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
           <Sliders className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
             فونت فارسی، اندازه متن، تراکم، رنگ پوسته و آیکون‌های فعال
@@ -343,7 +344,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
               </div>
             </div>
             {/* Active Icon Fill Color Picker */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="rounded-xl border border-[#E2E8F0] bg-[#F1F5F9]/70 p-4 dark:border-[#334155] dark:bg-[#1A2436]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span
@@ -386,7 +387,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   );
                 })}
 
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200">
                   <input
                     type="color"
                     value={settings.activeIconColor}
@@ -446,8 +447,8 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
       </section>
 
       {/* Data Backup, CSV Exports & Sample Data */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="border-b border-slate-200 pb-3 text-base font-bold text-slate-900 dark:border-slate-800 dark:text-white">
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 dark:border-[#334155] dark:bg-[#1E293B]">
+        <h2 className="border-b border-[#E2E8F0] pb-3 text-base font-bold text-slate-900 dark:border-[#334155] dark:text-white">
           پشتیبان‌گیری پایدار (LocalStorage)، خروجی اکسل و داده‌های نمونه
         </h2>
 
