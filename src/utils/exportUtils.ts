@@ -61,9 +61,9 @@ export function exportBlocksCSV(db: AppDatabase): void {
     b.targetMinutes,
     b.actualMinutes ?? '',
     b.state === 'done'
-      ? 'موفقیت (راست)'
+      ? 'موفقیت'
       : b.state === 'missed'
-      ? 'عدم تحقق برنامه (چپ)'
+      ? 'عدم تحقق برنامه'
       : 'در انتظار',
     b.focusScore ?? '',
     b.isUnplanned ? 'بله' : 'خیر',

@@ -46,7 +46,7 @@ interface DailyPlannerBoardProps {
   onRemoveCustomMissReason: (reason: string) => void;
 }
 
-const HOURS_1_TO_25 = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, '0'));
+const HOURS_1_TO_24 = Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
 const FOCUS_LABELS: Record<number, string> = {
@@ -399,11 +399,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               />
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              پایش برنامه (کارت‌های شناور چپ و راست)
+              پایش برنامه (کارت‌های تعاملی روزانه)
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            کارت‌های این صفحه بر پایه برنامه نوشته‌شده برای این تاریخ ساخته می‌شوند؛ هر کارت را به راست («موفقیت») یا چپ («عدم تحقق برنامه») پرتاب کنید.
+            کارت‌های این صفحه بر پایه برنامه نوشته‌شده برای این تاریخ ساخته می‌شوند؛ هر کارت را برای ثبت «موفقیت» یا «عدم تحقق برنامه» انتخاب کنید یا بکشید.
           </p>
         </div>
 
@@ -490,10 +490,10 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   : 'text-rose-700 dark:text-rose-300'
               }`}
             >
-              «{lastThrown.title}» در مسیر{' '}
+              «{lastThrown.title}» با وضعیت{' '}
               {lastThrown.direction === 'right'
-                ? 'راست (موفقیت)'
-                : 'چپ (عدم تحقق برنامه)'}{' '}
+                ? '«موفقیت»'
+                : '«عدم تحقق برنامه»'}{' '}
               ثبت شد.
             </span>
             <button
@@ -580,11 +580,15 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  ساعت شروع (۱ تا ۲۵)
+                  ساعت شروع (۱ تا ۲۴)
                 </label>
                 <div dir="ltr" className="mt-1 flex items-center gap-1">
                   <select
-                    value={(formStartTime || '09:00').split(':')[0]}
+                    value={
+                      HOURS_1_TO_24.includes((formStartTime || '09:00').split(':')[0])
+                        ? (formStartTime || '09:00').split(':')[0]
+                        : '09'
+                    }
                     onChange={(e) =>
                       handleTimeChange(
                         `${e.target.value}:${(formStartTime || '09:00').split(':')[1] || '00'}`,
@@ -593,7 +597,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   >
-                    {HOURS_1_TO_25.map((h) => (
+                    {HOURS_1_TO_24.map((h) => (
                       <option key={h} value={h}>
                         {h}
                       </option>
@@ -621,11 +625,15 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  ساعت پایان (۱ تا ۲۵)
+                  ساعت پایان (۱ تا ۲۴)
                 </label>
                 <div dir="ltr" className="mt-1 flex items-center gap-1">
                   <select
-                    value={(formEndTime || '10:00').split(':')[0]}
+                    value={
+                      HOURS_1_TO_24.includes((formEndTime || '10:00').split(':')[0])
+                        ? (formEndTime || '10:00').split(':')[0]
+                        : '10'
+                    }
                     onChange={(e) =>
                       handleTimeChange(
                         formStartTime,
@@ -634,7 +642,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   >
-                    {HOURS_1_TO_25.map((h) => (
+                    {HOURS_1_TO_24.map((h) => (
                       <option key={h} value={h}>
                         {h}
                       </option>
@@ -792,7 +800,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   type="submit"
                   className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
                 >
-                  ثبت در مسیر موفقیت
+                  ثبت با وضعیت موفقیت
                 </button>
               </div>
             </form>
@@ -810,7 +818,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="flex items-center justify-between border-b border-rose-200/60 pb-3 dark:border-rose-900/40">
             <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
               <ArrowLeft className="h-4 w-4" />
-              <h2 className="text-sm font-bold">مسیر چپ · عدم تحقق برنامه</h2>
+              <h2 className="text-sm font-bold">عدم تحقق برنامه</h2>
             </div>
             <span className="text-xs font-bold text-rose-700 tabular-nums dark:text-rose-300">
               {missedBlocks.length.toLocaleString('fa-IR')}
@@ -820,7 +828,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="mt-3 space-y-2.5">
             {missedBlocks.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                موردی در مسیر عدم تحقق برنامه ثبت نشده است.
+                موردی در بخش عدم تحقق برنامه ثبت نشده است.
               </p>
             ) : (
               <AnimatePresence initial={false}>
@@ -896,7 +904,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                 {dayBlocks.length === 0
                   ? 'در بخش «برنامه» برنامه‌های این روز را تعریف کنید یا فعالیت خارج از برنامه ثبت نمایید.'
-                  : 'می‌توانید در ستون‌های چپ و راست نتیجه را مرور کنید یا فعالیت خارج از برنامه بیفزایید.'}
+                  : 'می‌توانید نتیجه کارت‌های ثبت‌شده را در ستون‌های کناری مرور کنید یا فعالیت خارج از برنامه بیفزایید.'}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
@@ -988,7 +996,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             ? 'border-rose-200 bg-rose-600 text-white dark:border-rose-900'
                             : 'border-slate-100 bg-rose-50/40 text-rose-700 hover:bg-rose-50 dark:border-slate-800 dark:bg-rose-950/20 dark:text-rose-300 dark:hover:bg-rose-950/40'
                         }`}
-                        title="مسیر چپ: عدم تحقق برنامه"
+                        title="عدم تحقق برنامه"
                       >
                         <ArrowLeft className="h-4 w-4" />
                         <span className="text-[11px] font-bold leading-snug">
@@ -1066,7 +1074,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             ? 'border-emerald-200 bg-emerald-600 text-white dark:border-emerald-900'
                             : 'border-slate-100 bg-emerald-50/40 text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:bg-emerald-950/20 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
                         }`}
-                        title="مسیر راست: موفقیت"
+                        title="موفقیت"
                       >
                         <ArrowRight className="h-4 w-4" />
                         <span className="text-xs font-bold leading-snug">موفقیت</span>
@@ -1100,7 +1108,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                       type="button"
                                       onClick={() => setActualMinutesInput(preset.minutes)}
                                       onDoubleClick={() => submitSuccessThrow(block, preset.minutes)}
-                                      title="تک‌کلیک: انتخاب زمان | دوبار کلیک: ثبت فوری و پرتاب به راست"
+                                      title="تک‌کلیک: انتخاب زمان | دوبار کلیک: ثبت فوری موفقیت"
                                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors tabular-nums ${
                                         isSelected
                                           ? 'border-emerald-600 bg-emerald-600 text-white'
@@ -1273,7 +1281,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                   type="button"
                                   onClick={() => setMissTagInput(selected ? '' : tag)}
                                   onDoubleClick={() => submitUnfulfilledThrow(block, tag)}
-                                  title="تک‌کلیک: انتخاب علت | دوبار کلیک: ثبت فوری و انتقال به چپ"
+                                  title="تک‌کلیک: انتخاب علت | دوبار کلیک: ثبت فوری عدم تحقق برنامه"
                                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                     selected
                                       ? 'border-rose-600 bg-rose-600 text-white'
@@ -1395,7 +1403,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="flex items-center justify-between border-b border-emerald-200/70 pb-3 dark:border-emerald-900/40">
             <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
               <ArrowRight className="h-4 w-4" />
-              <h2 className="text-sm font-bold">مسیر راست · موفقیت</h2>
+              <h2 className="text-sm font-bold">موفقیت</h2>
             </div>
             <span className="text-xs font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
               {doneBlocks.length.toLocaleString('fa-IR')}
@@ -1405,7 +1413,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="mt-3 space-y-2.5">
             {doneBlocks.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                هنوز کارتی در مسیر موفقیت ثبت نشده است.
+                هنوز کارتی با وضعیت موفقیت ثبت نشده است.
               </p>
             ) : (
               <AnimatePresence initial={false}>

@@ -261,11 +261,11 @@ export function timeToMinutes(hhmm: string): number {
   if (!hhmm || !hhmm.includes(':')) return 60;
   const [h, m] = hhmm.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return 60;
-  return Math.max(0, Math.min(25 * 60 + 59, h * 60 + m));
+  return Math.max(60, Math.min(24 * 60 + 59, h * 60 + m));
 }
 
 export function minutesTo24hTime(totalMinutes: number): string {
-  const clamped = Math.max(60, Math.min(25 * 60 + 59, Math.round(totalMinutes)));
+  const clamped = Math.max(60, Math.min(24 * 60 + 59, Math.round(totalMinutes)));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -283,11 +283,22 @@ export function getNextDefaultTimeSlot(
   lastEndTime: string,
   lastDurationMinutes: number
 ): { startTime: string; endTime: string; duration: number } {
-  const startM = Math.min(25 * 60, timeToMinutes(lastEndTime));
+  const rawStart = timeToMinutes(lastEndTime);
   const safeDuration = Math.max(10, Math.min(360, lastDurationMinutes || 60));
-  const rawEnd = startM + safeDuration;
-  const clampedEnd = Math.min(25 * 60 + 55, rawEnd);
-  const actualDuration = Math.max(10, clampedEnd - startM);
+
+  // If the previous block already reached or passed 24:00, wrap cleanly back to 01:00 so it never exceeds 24
+  if (rawStart >= 24 * 60) {
+    const wrappedEnd = Math.min(24 * 60, 60 + safeDuration);
+    return {
+      startTime: '01:00',
+      endTime: minutesTo24hTime(wrappedEnd),
+      duration: Math.max(10, wrappedEnd - 60),
+    };
+  }
+
+  const startM = Math.max(60, rawStart);
+  const clampedEnd = Math.min(24 * 60, startM + safeDuration);
+  const actualDuration = Math.max(5, clampedEnd - startM);
   return {
     startTime: minutesTo24hTime(startM),
     endTime: minutesTo24hTime(clampedEnd),

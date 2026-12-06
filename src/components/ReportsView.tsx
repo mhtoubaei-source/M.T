@@ -341,7 +341,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              موفقیت (راست) در برابر عدم تحقق برنامه (چپ)
+              موفقیت در برابر عدم تحقق برنامه
             </span>
             <div className="mt-2 flex items-baseline gap-2.5 tabular-nums">
               <span className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
@@ -460,7 +460,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
             </p>
             {missReasonSummary.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                در این بازه زمانی موردی در مسیر «عدم تحقق برنامه» ثبت نشده است.
+                در این بازه زمانی موردی با وضعیت «عدم تحقق برنامه» ثبت نشده است.
               </p>
             ) : (
               <div className="mt-4 space-y-3">
@@ -495,7 +495,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                تفکیک بازه‌های زمانی ثبت‌شده در مسیر «موفقیت» (۱۰ تا ۶۰ دقیقه)
+                تفکیک بازه‌های زمانی ثبت‌شده در «موفقیت» (۱۰ تا ۶۰ دقیقه)
               </h3>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 تعداد فعالیت‌های موفق و میانگین تمرکز در هر بازه زمانی
@@ -537,7 +537,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              فهرست کامل «موفقیت» (مسیر راست) و «عدم تحقق برنامه» (مسیر چپ)
+              فهرست کامل «موفقیت» و «عدم تحقق برنامه»
             </h3>
 
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">

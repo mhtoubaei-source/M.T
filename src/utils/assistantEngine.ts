@@ -33,7 +33,7 @@ function getTimeBucketLabel(hhmm: string): string {
   const hour = Math.floor(m / 60);
   if (hour < 12) return 'صبح (۰۶:۰۰ تا ۱۲:۰۰)';
   if (hour < 17) return 'ظهر و بعدازظهر (۱۲:۰۰ تا ۱۷:۰۰)';
-  return 'عصر و شب (۱۷:۰۰ تا ۲۵:۰۰)';
+  return 'عصر و شب (۱۷:۰۰ تا ۲۴:۰۰)';
 }
 
 export function analyzeDatabaseOffline(db: AppDatabase): AssistantInsight[] {

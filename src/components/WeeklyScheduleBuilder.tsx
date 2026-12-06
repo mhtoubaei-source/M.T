@@ -35,19 +35,18 @@ interface WeeklyScheduleBuilderProps {
   onNavigate?: (tab: NavTab) => void;
 }
 
-const HOURS_1_TO_25 = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, '0'));
+const HOURS_1_TO_24 = Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
 interface TimeRangeSelectProps {
   label: string;
-  value: string; // HH:MM (01..25)
+  value: string; // HH:MM (01..24)
   onChange: (next: string) => void;
 }
 
 const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChange }) => {
   const [hh, mm] = (value || '08:00').split(':');
-  const hourOptions = hh === '00' ? ['00', ...HOURS_1_TO_25] : HOURS_1_TO_25;
-  const safeH = hourOptions.includes(hh) ? hh : '08';
+  const safeH = HOURS_1_TO_24.includes(hh) ? hh : hh === '00' ? '01' : hh === '25' ? '24' : '08';
   const safeM = mm && mm.length === 2 ? mm : '00';
 
   return (
@@ -62,7 +61,7 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChang
           aria-label={`${label} - ساعت`}
           className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         >
-          {hourOptions.map((h) => (
+          {HOURS_1_TO_24.map((h) => (
             <option key={h} value={h}>
               {h}
             </option>
@@ -177,9 +176,17 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     const startM = timeToMinutes(nextStart);
     const endM = timeToMinutes(endTime);
     if (endM <= startM) {
-      const nextSlot = getNextDefaultTimeSlot(nextStart, targetMinutes || 60);
-      setEndTime(nextSlot.endTime);
-      setTargetMinutes(nextSlot.duration);
+      if (startM >= 24 * 60) {
+        const clampedEnd = Math.min(24 * 60 + 59, startM + 30);
+        const h = String(Math.floor(clampedEnd / 60)).padStart(2, '0');
+        const m = String(clampedEnd % 60).padStart(2, '0');
+        setEndTime(`${h}:${m}`);
+        setTargetMinutes(Math.max(5, clampedEnd - startM));
+      } else {
+        const nextSlot = getNextDefaultTimeSlot(nextStart, targetMinutes || 60);
+        setEndTime(nextSlot.endTime);
+        setTargetMinutes(nextSlot.duration);
+      }
     } else {
       setTargetMinutes(computeDurationMinutes(nextStart, endTime));
     }
@@ -300,11 +307,11 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
               />
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              برنامه (هفتگی، تاریخ‌دار و بازه ۱ تا ۲۵)
+              برنامه (هفتگی، تاریخ‌دار و بازه ۱ تا ۲۴)
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            برنامه‌های هفته را با تاریخ دقیق و در بازه ساعت ۱ تا ۲۵ ثبت کنید؛ کارت‌های بخش «پایش برنامه» مستقیم از همین جدول ساخته می‌شوند.
+            برنامه‌های هفته را با تاریخ دقیق و در بازه ساعت ۱ تا ۲۴ ثبت کنید؛ کارت‌های بخش «پایش برنامه» مستقیم از همین جدول ساخته می‌شوند.
           </p>
         </div>
 
@@ -346,14 +353,14 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
         </div>
       </div>
 
-      {/* Fast 1..25h Schedule Entry Form (Always Accessible) */}
+      {/* Fast 1..24h Schedule Entry Form (Always Accessible) */}
       <form
         onSubmit={handleSubmit}
         className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            {editingBlock ? 'ویرایش آیتم برنامه' : 'ثبت سریع برنامه در بازه ساعت ۱ تا ۲۵'}
+            {editingBlock ? 'ویرایش آیتم برنامه' : 'ثبت سریع برنامه در بازه ساعت ۱ تا ۲۴'}
           </h2>
           <div className="flex items-center gap-3 text-xs text-slate-500 tabular-nums dark:text-slate-400">
             <span>مجموع برنامه این هفته: {formatMinutesToPersian(weekTotalMinutes)}</span>
@@ -410,7 +417,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
 
           <div className="md:col-span-2">
             <TimeRangeSelect
-              label="شروع (۱ تا ۲۵)"
+              label="شروع (۱ تا ۲۴)"
               value={startTime}
               onChange={handleStartTimeChange}
             />
@@ -418,7 +425,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
 
           <div className="md:col-span-2">
             <TimeRangeSelect
-              label="پایان (۱ تا ۲۵)"
+              label="پایان (۱ تا ۲۴)"
               value={endTime}
               onChange={handleEndTimeChange}
             />
