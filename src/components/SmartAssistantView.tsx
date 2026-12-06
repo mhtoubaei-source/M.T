@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Lightbulb,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { AppDatabase, NavTab } from '../types';
 import {
@@ -50,10 +51,18 @@ export const SmartAssistantView: React.FC<SmartAssistantViewProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            دستیار هوشمند آفلاین
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <Sparkles
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              دستیار هوشمند آفلاین
+            </h1>
+          </div>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             تحلیل محلی و کاملاً آفلاین داده‌های برنامه، تمرکز، الگوی «عدم تحقق برنامه» و تراز مالی برای ارائه پیشنهادهای اصلاحی
           </p>
         </div>
@@ -80,9 +89,9 @@ export const SmartAssistantView: React.FC<SmartAssistantViewProps> = ({
             key={cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               selectedCategory === cat
-                ? 'bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                ? 'bg-[var(--app-accent)] text-white'
                 : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >

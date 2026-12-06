@@ -64,6 +64,12 @@ export function loadAppSettings(): AppSettings {
       accent: parsed.accent ?? DEFAULT_APP_SETTINGS.accent,
       activeIconColor: parsed.activeIconColor ?? DEFAULT_APP_SETTINGS.activeIconColor,
       layoutMode: parsed.layoutMode ?? DEFAULT_APP_SETTINGS.layoutMode,
+      customDurationPresets: Array.isArray(parsed.customDurationPresets)
+        ? parsed.customDurationPresets.filter((n) => typeof n === 'number' && n > 0)
+        : [],
+      customMissReasons: Array.isArray(parsed.customMissReasons)
+        ? parsed.customMissReasons.filter((s) => typeof s === 'string' && s.trim().length > 0)
+        : [],
     };
   } catch {
     return { ...DEFAULT_APP_SETTINGS };

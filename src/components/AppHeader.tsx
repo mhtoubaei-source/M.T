@@ -34,7 +34,7 @@ const TOP_NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'schedule', label: 'برنامه' },
   { id: 'monitor', label: 'پایش برنامه' },
   { id: 'finance', label: 'مدیریت مالی' },
-  { id: 'reports', label: 'گزارش کلی' },
+  { id: 'reports', label: 'گزارش' },
 ];
 
 export const ALL_NAV_ITEMS: Array<{
@@ -49,7 +49,7 @@ export const ALL_NAV_ITEMS: Array<{
   { id: 'monitor', label: 'پایش برنامه (کارت‌ها)', group: 'زمان و اجرا', icon: Layers },
   { id: 'assistant', label: 'دستیار هوشمند آفلاین', group: 'تحلیل', icon: Sparkles },
   { id: 'finance', label: 'مدیریت مالی', group: 'مالی و گزارش', icon: Wallet },
-  { id: 'reports', label: 'گزارش کلی', group: 'مالی و گزارش', icon: BarChart3 },
+  { id: 'reports', label: 'گزارش', group: 'مالی و گزارش', icon: BarChart3 },
   { id: 'settings', label: 'تنظیمات عمومی', group: 'سیستم', icon: Settings },
 ];
 
@@ -68,7 +68,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   return (
     <>
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
           {/* Zone 1: Single text element wordmark */}
           <button
@@ -96,7 +96,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--app-accent)]" />
+                    <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[var(--app-accent)]" />
                   )}
                 </button>
               );
@@ -108,27 +108,33 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <button
               type="button"
               onClick={() => onSelectTab('settings')}
-              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors md:inline-flex ${
+              className={`hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-medium transition-all md:inline-flex ${
                 activeTab === 'settings'
-                  ? 'border-slate-300 bg-slate-100 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
+                  ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] font-bold text-slate-900 dark:text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
               }`}
             >
-              <Settings
-                className="h-3.5 w-3.5"
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors ${
+                  activeTab === 'settings'
+                    ? 'text-white'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                }`}
                 style={
                   activeTab === 'settings'
-                    ? { color: 'var(--app-active-icon-color)' }
+                    ? { backgroundColor: 'var(--app-active-icon-color)' }
                     : undefined
                 }
-              />
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </span>
               تنظیمات عمومی
             </button>
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 md:hidden dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 md:hidden dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               aria-label="باز کردن منو"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -139,7 +145,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {/* Mobile dropdown drawer */}
         {mobileMenuOpen && (
           <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
-            <div className="grid grid-cols-1 gap-1">
+            <div className="grid grid-cols-1 gap-1.5">
               {ALL_NAV_ITEMS.map((item) => {
                 const isActive = activeTab === item.id;
                 const Icon = item.icon;
@@ -151,16 +157,26 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       onSelectTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-right text-sm font-medium transition-colors ${
+                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-right text-sm transition-colors ${
                       isActive
-                        ? 'bg-slate-100 font-bold text-slate-900 dark:bg-slate-800 dark:text-white'
-                        : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] font-bold text-slate-900 dark:text-white'
+                        : 'border-transparent font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    <Icon
-                      className="h-4 w-4 shrink-0"
-                      style={isActive ? { color: 'var(--app-active-icon-color)' } : undefined}
-                    />
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                        isActive
+                          ? 'text-white'
+                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                      style={
+                        isActive
+                          ? { backgroundColor: 'var(--app-active-icon-color)' }
+                          : undefined
+                      }
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
                     <span>{item.label}</span>
                   </button>
                 );
@@ -171,7 +187,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       </header>
 
       {/* Workspace Sub-Toolbar (Date, Detected Device Mode, Clear Sample Data, Theme Toggle) */}
-      <div className="border-b border-slate-200/80 bg-slate-50/80 dark:border-slate-800/80 dark:bg-slate-950/80">
+      <div className="border-b border-slate-200/80 bg-slate-50/90 dark:border-slate-800/80 dark:bg-slate-950/80">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-slate-800 dark:text-slate-200">{todayFormatted}</span>
@@ -230,16 +246,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? 'border-slate-300 bg-slate-100 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
+                    ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                     : 'border-transparent bg-slate-50 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300'
                 }`}
               >
-                <Icon
-                  className="h-3.5 w-3.5 shrink-0"
-                  style={active ? { color: 'var(--app-active-icon-color)' } : undefined}
-                />
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
+                    active ? 'text-white' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                  style={
+                    active
+                      ? { backgroundColor: 'var(--app-active-icon-color)' }
+                      : undefined
+                  }
+                >
+                  <Icon className="h-3 w-3" />
+                </span>
                 <span>{item.label}</span>
               </button>
             );

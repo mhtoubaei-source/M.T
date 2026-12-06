@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -236,10 +237,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            مدیریت مالی هوشمند
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <Wallet
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              مدیریت مالی هوشمند
+            </h1>
+          </div>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             ثبت ورودی‌ها، پایش اقساط و تعهدات ثابت با یادآور سررسید، و تفکیک هزینه‌های ضروری و اختیاری
           </p>
         </div>
@@ -328,7 +337,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           }}
           className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'variable'
-              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              ? 'bg-[var(--app-accent)] text-white'
               : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
           }`}
         >
@@ -342,7 +351,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           }}
           className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'fixed'
-              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              ? 'bg-[var(--app-accent)] text-white'
               : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
           }`}
         >
@@ -356,7 +365,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
           }}
           className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
             subTab === 'income'
-              ? 'bg-slate-900 text-white dark:bg-blue-600'
+              ? 'bg-[var(--app-accent)] text-white'
               : 'bg-white text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
           }`}
         >
@@ -691,9 +700,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setNecessityFilter(opt.id)}
-                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     necessityFilter === opt.id
-                      ? 'bg-slate-900 text-white dark:bg-blue-600'
+                      ? 'bg-[var(--app-accent)] text-white'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >

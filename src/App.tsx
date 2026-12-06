@@ -311,6 +311,39 @@ export default function App() {
     });
   };
 
+  // Custom Duration Presets & Miss Reasons in Settings
+  const handleAddCustomDuration = (minutes: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      customDurationPresets: prev.customDurationPresets.includes(minutes)
+        ? prev.customDurationPresets
+        : [...prev.customDurationPresets, minutes],
+    }));
+  };
+
+  const handleRemoveCustomDuration = (minutes: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      customDurationPresets: prev.customDurationPresets.filter((m) => m !== minutes),
+    }));
+  };
+
+  const handleAddCustomMissReason = (reason: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      customMissReasons: prev.customMissReasons.includes(reason)
+        ? prev.customMissReasons
+        : [...prev.customMissReasons, reason],
+    }));
+  };
+
+  const handleRemoveCustomMissReason = (reason: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      customMissReasons: prev.customMissReasons.filter((r) => r !== reason),
+    }));
+  };
+
   const showDesktopSidebar = deviceProfile.effectiveLayout === 'wide';
 
   return (
@@ -337,8 +370,8 @@ export default function App() {
       >
         {/* Clean RTL Desktop Workspace Sidebar (only in wide / desktop mode) */}
         {showDesktopSidebar && (
-          <aside className="hidden w-56 shrink-0 lg:block" aria-label="بخش‌های سیستم">
-            <nav className="sticky top-20 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+          <aside className="hidden w-60 shrink-0 lg:block" aria-label="بخش‌های سیستم">
+            <nav className="sticky top-20 rounded-2xl border border-slate-200/90 bg-white p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900">
               <div className="space-y-1">
                 {ALL_NAV_ITEMS.map((item) => {
                   const isActive = activeTab === item.id;
@@ -348,18 +381,26 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setActiveTab(item.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-right text-xs transition-colors ${
+                      className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-right text-xs transition-all ${
                         isActive
-                          ? 'bg-slate-100 font-bold text-slate-900 dark:bg-slate-800 dark:text-white'
-                          : 'font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                          ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] font-bold text-slate-900 dark:text-white'
+                          : 'border-transparent font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
                       }`}
                     >
-                      <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          isActive ? '' : 'text-slate-400 dark:text-slate-500'
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          isActive
+                            ? 'text-white'
+                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                         }`}
-                        style={isActive ? { color: 'var(--app-active-icon-color)' } : undefined}
-                      />
+                        style={
+                          isActive
+                            ? { backgroundColor: 'var(--app-active-icon-color)' }
+                            : undefined
+                        }
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -412,6 +453,12 @@ export default function App() {
               onSaveBlock={handleSaveBlock}
               onDeleteBlock={handleDeleteBlock}
               onOpenSchedule={() => setActiveTab('schedule')}
+              customDurationPresets={settings.customDurationPresets}
+              customMissReasons={settings.customMissReasons}
+              onAddCustomDuration={handleAddCustomDuration}
+              onRemoveCustomDuration={handleRemoveCustomDuration}
+              onAddCustomMissReason={handleAddCustomMissReason}
+              onRemoveCustomMissReason={handleRemoveCustomMissReason}
             />
           )}
 

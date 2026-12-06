@@ -33,7 +33,7 @@ function getTimeBucketLabel(hhmm: string): string {
   const hour = Math.floor(m / 60);
   if (hour < 12) return 'صبح (۰۶:۰۰ تا ۱۲:۰۰)';
   if (hour < 17) return 'ظهر و بعدازظهر (۱۲:۰۰ تا ۱۷:۰۰)';
-  return 'عصر و شب (۱۷:۰۰ تا ۲۴:۰۰)';
+  return 'عصر و شب (۱۷:۰۰ تا ۲۵:۰۰)';
 }
 
 export function analyzeDatabaseOffline(db: AppDatabase): AssistantInsight[] {
@@ -191,7 +191,7 @@ export function analyzeDatabaseOffline(db: AppDatabase): AssistantInsight[] {
       title: `تکرار عدم تحقق در روزهای ${PERSIAN_WEEKDAYS[td.wd]}`,
       message: `در روزهای ${PERSIAN_WEEKDAYS[td.wd]} مجموعاً ${td.count.toLocaleString('fa-IR')} مورد عدم تحقق برنامه ثبت شده است.`,
       suggestion: `برای ${PERSIAN_WEEKDAYS[td.wd]}ها بافر زمانی (فاصله استراحت ۳۰ دقیقه‌ای بین کارها) در نظر بگیرید.`,
-      actionLabel: 'مرور تقویم حرارتی در گزارش کلی',
+      actionLabel: 'مرور تقویم حرارتی در گزارش',
       actionTab: 'reports',
     });
   }

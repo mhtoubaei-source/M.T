@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   CalendarPlus,
   Check,
+  CheckSquare,
   Edit3,
   FolderPlus,
   Plus,
@@ -161,10 +162,18 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
       {/* Header & Controls */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            مدیریت تحصیلی، کاری و زندگی
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <CheckSquare
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              مدیریت تحصیلی، کاری و زندگی
+            </h1>
+          </div>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             ثبت اهداف و وظایف با خروجی (Deliverable) مشخص و زمان‌بندی در حوزه‌های مختلف زندگی
           </p>
         </div>
@@ -259,7 +268,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
             </div>
             <button
               type="submit"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700"
+              className="rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
             >
               افزودن حوزه
             </button>
@@ -412,9 +421,9 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
           <button
             type="button"
             onClick={() => setSelectedDomain('all')}
-            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               selectedDomain === 'all'
-                ? 'bg-slate-900 text-white dark:bg-blue-600'
+                ? 'bg-[var(--app-accent)] text-white'
                 : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
@@ -425,9 +434,9 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               key={dom.id}
               type="button"
               onClick={() => setSelectedDomain(dom.id)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 selectedDomain === dom.id
-                  ? 'bg-slate-900 text-white dark:bg-blue-600'
+                  ? 'bg-[var(--app-accent)] text-white'
                   : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >

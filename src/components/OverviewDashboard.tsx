@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  LayoutDashboard,
   Lightbulb,
   Target,
   Wallet,
@@ -134,10 +135,18 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       {/* Page Intro + Primary Action */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            داشبورد مرکزی
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <LayoutDashboard
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              داشبورد مرکزی
+            </h1>
+          </div>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             نمای یکپارچه پایش امروز، تمرکز، پیام‌های دستیار هوشمند و وضعیت مالی (با کنترل نمایش)
           </p>
         </div>
@@ -278,9 +287,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               role="switch"
               aria-checked={isFinanceVisible}
               onClick={() => setIsFinanceVisible((v) => !v)}
-              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
                 isFinanceVisible
-                  ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                  ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 dark:text-white'
                   : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
@@ -586,7 +595,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('tasks')}
-                className="mt-3 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white dark:bg-[var(--app-accent)]"
+                className="mt-3 rounded-lg bg-[var(--app-accent)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90"
               >
                 ثبت هدف یا تسک جدید
               </button>

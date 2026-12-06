@@ -162,9 +162,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => onUpdateSettings({ ...settings, layoutMode: opt.id })}
-                  className={`rounded-lg border p-3 text-right transition-colors ${
+                  className={`rounded-xl border p-3 text-right transition-all ${
                     settings.layoutMode === opt.id
-                      ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                      ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 dark:text-white'
                       : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                   }`}
                 >
@@ -172,7 +172,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   <div
                     className={`mt-0.5 text-[11px] ${
                       settings.layoutMode === opt.id
-                        ? 'text-slate-200'
+                        ? 'text-slate-700 dark:text-slate-200'
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -206,9 +206,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => onUpdateSettings({ ...settings, fontFamily: f.id })}
-                  className={`rounded-lg border p-3 text-right transition-colors ${
+                  className={`rounded-xl border p-3 text-right transition-all ${
                     settings.fontFamily === f.id
-                      ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                      ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 dark:text-white'
                       : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                   }`}
                 >
@@ -216,7 +216,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   <div
                     className={`mt-1 text-[11px] ${
                       settings.fontFamily === f.id
-                        ? 'text-slate-200'
+                        ? 'text-slate-700 dark:text-slate-200'
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -245,9 +245,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                     key={s.id}
                     type="button"
                     onClick={() => onUpdateSettings({ ...settings, textSize: s.id })}
-                    className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                    className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
                       settings.textSize === s.id
-                        ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
                   >
@@ -274,9 +274,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                     key={d.id}
                     type="button"
                     onClick={() => onUpdateSettings({ ...settings, density: d.id })}
-                    className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                    className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
                       settings.density === d.id
-                        ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
                   >
@@ -296,9 +296,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onUpdateSettings({ ...settings, theme: 'light' })}
-                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                    className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
                       settings.theme === 'light'
-                        ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
                   >
@@ -307,9 +307,9 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onUpdateSettings({ ...settings, theme: 'dark' })}
-                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                    className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
                       settings.theme === 'dark'
-                        ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
                   >
@@ -342,16 +342,18 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                 </div>
               </div>
             </div>
-            {/* Active Icon Color Picker */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+            {/* Active Icon Fill Color Picker */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Palette
-                    className="h-4 w-4"
-                    style={{ color: settings.activeIconColor }}
-                  />
+                  <span
+                    className="flex h-6 w-6 items-center justify-center rounded-lg text-white"
+                    style={{ backgroundColor: settings.activeIconColor }}
+                  >
+                    <Palette className="h-3.5 w-3.5" />
+                  </span>
                   <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    رنگ آیکون‌های فعال در منوها و بخش‌ها
+                    رنگ پُرشدن آیکون و آیتم‌های فعال هنگام انتخاب
                   </label>
                 </div>
                 <span className="text-[11px] font-mono text-slate-500 uppercase dark:text-slate-400">
@@ -398,24 +400,44 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                 </label>
               </div>
 
-              {/* Live Preview of Active Icons */}
-              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-2.5 text-xs dark:border-slate-700">
+              {/* Live Preview of Filled Active Icons */}
+              <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t border-slate-200 pt-3 text-xs dark:border-slate-700">
                 <span className="text-slate-500 dark:text-slate-400">پیش‌نمایش زنده:</span>
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 font-bold text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white">
-                  <LayoutDashboard className="h-3.5 w-3.5" style={{ color: settings.activeIconColor }} />
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] px-2.5 py-1 font-bold text-slate-900 dark:text-white">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-white"
+                    style={{ backgroundColor: settings.activeIconColor }}
+                  >
+                    <LayoutDashboard className="h-3 w-3" />
+                  </span>
                   داشبورد
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 font-bold text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white">
-                  <CalendarDays className="h-3.5 w-3.5" style={{ color: settings.activeIconColor }} />
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] px-2.5 py-1 font-bold text-slate-900 dark:text-white">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-white"
+                    style={{ backgroundColor: settings.activeIconColor }}
+                  >
+                    <CalendarDays className="h-3 w-3" />
+                  </span>
                   برنامه
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 font-bold text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white">
-                  <Wallet className="h-3.5 w-3.5" style={{ color: settings.activeIconColor }} />
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] px-2.5 py-1 font-bold text-slate-900 dark:text-white">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-white"
+                    style={{ backgroundColor: settings.activeIconColor }}
+                  >
+                    <Wallet className="h-3 w-3" />
+                  </span>
                   مالی
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 font-bold text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white">
-                  <BarChart3 className="h-3.5 w-3.5" style={{ color: settings.activeIconColor }} />
-                  گزارش کلی
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_10%,transparent)] px-2.5 py-1 font-bold text-slate-900 dark:text-white">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-white"
+                    style={{ backgroundColor: settings.activeIconColor }}
+                  >
+                    <BarChart3 className="h-3 w-3" />
+                  </span>
+                  گزارش
                 </span>
               </div>
             </div>
@@ -456,7 +478,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   exportDatabaseJSON(db);
                   setFeedback({ type: 'success', text: 'فایل پشتیبان JSON دانلود شد.' });
                 }}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-[var(--app-accent)]"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
               >
                 <Download className="h-4 w-4" />
                 دانلود پشتیبان JSON

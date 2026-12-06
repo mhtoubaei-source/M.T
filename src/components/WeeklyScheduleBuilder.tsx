@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -33,18 +35,19 @@ interface WeeklyScheduleBuilderProps {
   onNavigate?: (tab: NavTab) => void;
 }
 
-const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const HOURS_1_TO_25 = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
-interface Time24SelectProps {
+interface TimeRangeSelectProps {
   label: string;
-  value: string; // HH:MM
+  value: string; // HH:MM (01..25)
   onChange: (next: string) => void;
 }
 
-const Time24Select: React.FC<Time24SelectProps> = ({ label, value, onChange }) => {
+const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChange }) => {
   const [hh, mm] = (value || '08:00').split(':');
-  const safeH = HOURS_24.includes(hh) ? hh : '08';
+  const hourOptions = hh === '00' ? ['00', ...HOURS_1_TO_25] : HOURS_1_TO_25;
+  const safeH = hourOptions.includes(hh) ? hh : '08';
   const safeM = mm && mm.length === 2 ? mm : '00';
 
   return (
@@ -59,7 +62,7 @@ const Time24Select: React.FC<Time24SelectProps> = ({ label, value, onChange }) =
           aria-label={`${label} - ساعت`}
           className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         >
-          {HOURS_24.map((h) => (
+          {hourOptions.map((h) => (
             <option key={h} value={h}>
               {h}
             </option>
@@ -289,11 +292,19 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
       {/* Page Header + Week Navigator */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            برنامه (هفتگی، تاریخ‌دار و ۲۴ ساعته)
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            برنامه‌های هفته را با تاریخ دقیق و ساعت ۲۴ ساعته ثبت کنید؛ کارت‌های بخش «پایش برنامه» مستقیم از همین جدول ساخته می‌شوند.
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <CalendarDays
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              برنامه (هفتگی، تاریخ‌دار و بازه ۱ تا ۲۵)
+            </h1>
+          </div>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+            برنامه‌های هفته را با تاریخ دقیق و در بازه ساعت ۱ تا ۲۵ ثبت کنید؛ کارت‌های بخش «پایش برنامه» مستقیم از همین جدول ساخته می‌شوند.
           </p>
         </div>
 
@@ -335,14 +346,14 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
         </div>
       </div>
 
-      {/* Fast 24h Schedule Entry Form (Always Accessible) */}
+      {/* Fast 1..25h Schedule Entry Form (Always Accessible) */}
       <form
         onSubmit={handleSubmit}
-        className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+        className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            {editingBlock ? 'ویرایش آیتم برنامه' : 'ثبت سریع برنامه در بازه ۲۴ ساعته (00:00 تا 23:59)'}
+            {editingBlock ? 'ویرایش آیتم برنامه' : 'ثبت سریع برنامه در بازه ساعت ۱ تا ۲۵'}
           </h2>
           <div className="flex items-center gap-3 text-xs text-slate-500 tabular-nums dark:text-slate-400">
             <span>مجموع برنامه این هفته: {formatMinutesToPersian(weekTotalMinutes)}</span>
@@ -398,16 +409,16 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
           </div>
 
           <div className="md:col-span-2">
-            <Time24Select
-              label="شروع (۲۴ ساعته)"
+            <TimeRangeSelect
+              label="شروع (۱ تا ۲۵)"
               value={startTime}
               onChange={handleStartTimeChange}
             />
           </div>
 
           <div className="md:col-span-2">
-            <Time24Select
-              label="پایان (۲۴ ساعته)"
+            <TimeRangeSelect
+              label="پایان (۱ تا ۲۵)"
               value={endTime}
               onChange={handleEndTimeChange}
             />
@@ -459,7 +470,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                 </div>
               )}
             </div>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
               {weekDays.map((day) => {
                 const isSelected = selectedDates.includes(day.iso);
                 const isToday = day.iso === todayISO;
@@ -468,19 +479,31 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                     key={day.iso}
                     type="button"
                     onClick={() => toggleDaySelection(day.iso)}
-                    className={`rounded-lg border px-2 py-2 text-center transition-colors ${
+                    className={`relative rounded-xl border px-2.5 py-2.5 text-center transition-all ${
                       isSelected
-                        ? 'border-[var(--app-accent)] bg-slate-900 text-white dark:bg-[var(--app-accent)]'
-                        : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
+                        ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:text-white'
+                        : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-300'
                     }`}
                   >
-                    <div className="text-xs font-bold">
-                      {day.weekdayName}
-                      {isToday && !isSelected ? ' (امروز)' : ''}
+                    <div className="flex items-center justify-center gap-1 text-xs font-bold">
+                      {isSelected && (
+                        <span
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-white"
+                          style={{ backgroundColor: 'var(--app-active-icon-color)' }}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                      <span>
+                        {day.weekdayName}
+                        {isToday && !isSelected ? ' (امروز)' : ''}
+                      </span>
                     </div>
                     <div
-                      className={`mt-0.5 text-[11px] tabular-nums ${
-                        isSelected ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'
+                      className={`mt-1 text-[11px] tabular-nums ${
+                        isSelected
+                          ? 'font-semibold text-slate-700 dark:text-slate-200'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {day.jalaliShort}
@@ -528,10 +551,10 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
           return (
             <section
               key={day.iso}
-              className={`flex flex-col justify-between rounded-xl border bg-white dark:bg-slate-900 ${
+              className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:bg-slate-900 ${
                 isToday
-                  ? 'border-[var(--app-accent)]'
-                  : 'border-slate-200 dark:border-slate-800'
+                  ? 'border-[var(--app-active-icon-color)]'
+                  : 'border-slate-200/90 dark:border-slate-800'
               }`}
             >
               <div>

@@ -259,15 +259,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
           <div className="flex items-center gap-2.5">
-            <BarChart3
-              className="h-6 w-6"
-              style={{ color: 'var(--app-active-icon-color)' }}
-            />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)]">
+              <BarChart3
+                className="h-5 w-5"
+                style={{ color: 'var(--app-active-icon-color)' }}
+              />
+            </span>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              گزارش کلی (عملکرد، تقویم حرارتی و مالی)
+              گزارش (تحلیل عملکرد، تقویم حرارتی و مالی)
             </h1>
           </div>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
             جمع‌بندی دقیق برنامه‌های انجام‌شده و نشده، کیفیت تمرکز، علت‌یابی و تحلیل کامل مالی در بازه{' '}
             <strong className="text-slate-900 dark:text-white">{periodLabel}</strong>
           </p>
@@ -289,7 +291,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
                 onClick={() => setTimeframe(opt.id)}
                 className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   timeframe === opt.id
-                    ? 'bg-slate-900 text-white dark:bg-blue-600'
+                    ? 'bg-[var(--app-accent)] text-white'
                     : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >

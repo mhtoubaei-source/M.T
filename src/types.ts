@@ -29,6 +29,8 @@ export interface AppSettings {
   accent: AccentChoice;
   activeIconColor: string;
   layoutMode: LayoutModeChoice;
+  customDurationPresets: number[];
+  customMissReasons: string[];
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -39,6 +41,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   accent: 'blue',
   activeIconColor: '#2563eb',
   layoutMode: 'auto',
+  customDurationPresets: [],
+  customMissReasons: [],
 };
 
 export interface DomainCategory {

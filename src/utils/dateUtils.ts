@@ -258,14 +258,14 @@ export function getCommitmentAlertState(
 }
 
 export function timeToMinutes(hhmm: string): number {
-  if (!hhmm || !hhmm.includes(':')) return 0;
+  if (!hhmm || !hhmm.includes(':')) return 60;
   const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
-  return Math.max(0, Math.min(23 * 60 + 59, h * 60 + m));
+  if (Number.isNaN(h) || Number.isNaN(m)) return 60;
+  return Math.max(0, Math.min(25 * 60 + 59, h * 60 + m));
 }
 
 export function minutesTo24hTime(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const clamped = Math.max(60, Math.min(25 * 60 + 59, Math.round(totalMinutes)));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -283,10 +283,10 @@ export function getNextDefaultTimeSlot(
   lastEndTime: string,
   lastDurationMinutes: number
 ): { startTime: string; endTime: string; duration: number } {
-  const startM = timeToMinutes(lastEndTime);
+  const startM = Math.min(25 * 60, timeToMinutes(lastEndTime));
   const safeDuration = Math.max(10, Math.min(360, lastDurationMinutes || 60));
   const rawEnd = startM + safeDuration;
-  const clampedEnd = Math.min(23 * 60 + 59, rawEnd);
+  const clampedEnd = Math.min(25 * 60 + 55, rawEnd);
   const actualDuration = Math.max(10, clampedEnd - startM);
   return {
     startTime: minutesTo24hTime(startM),
