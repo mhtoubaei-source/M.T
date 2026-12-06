@@ -1,8 +1,8 @@
 import { createEmptyDatabase, createSampleDatabase, DEFAULT_DOMAINS } from '../data/mockData';
-import { AppDatabase } from '../types';
+import { AppDatabase, AppSettings, DEFAULT_APP_SETTINGS } from '../types';
 
 const STORAGE_KEY = 'nazmyar_app_db_v1';
-const THEME_KEY = 'nazmyar_theme_v1';
+const SETTINGS_KEY = 'nazmyar_settings_v1';
 
 export function loadDatabase(): AppDatabase {
   try {
@@ -16,7 +16,10 @@ export function loadDatabase(): AppDatabase {
     return {
       version: parsed.version ?? 1,
       hasSampleData: Boolean(parsed.hasSampleData),
-      domains: Array.isArray(parsed.domains) && parsed.domains.length > 0 ? parsed.domains : [...DEFAULT_DOMAINS],
+      domains:
+        Array.isArray(parsed.domains) && parsed.domains.length > 0
+          ? parsed.domains
+          : [...DEFAULT_DOMAINS],
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
       incomes: Array.isArray(parsed.incomes) ? parsed.incomes : [],
@@ -48,20 +51,29 @@ export function resetToSampleDatabase(): AppDatabase {
   return sample;
 }
 
-export function loadThemePreference(): 'light' | 'dark' {
+export function loadAppSettings(): AppSettings {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      fontFamily: parsed.fontFamily ?? DEFAULT_APP_SETTINGS.fontFamily,
+      textSize: parsed.textSize ?? DEFAULT_APP_SETTINGS.textSize,
+      density: parsed.density ?? DEFAULT_APP_SETTINGS.density,
+      accent: parsed.accent ?? DEFAULT_APP_SETTINGS.accent,
+      activeIconColor: parsed.activeIconColor ?? DEFAULT_APP_SETTINGS.activeIconColor,
+      layoutMode: parsed.layoutMode ?? DEFAULT_APP_SETTINGS.layoutMode,
+    };
   } catch {
-    // ignore
+    return { ...DEFAULT_APP_SETTINGS };
   }
-  return 'light';
 }
 
-export function saveThemePreference(theme: 'light' | 'dark'): void {
+export function saveAppSettings(settings: AppSettings): void {
   try {
-    localStorage.setItem(THEME_KEY, theme);
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
-    // ignore
+    // Ignore storage errors
   }
 }

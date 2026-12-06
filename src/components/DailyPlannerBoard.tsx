@@ -3,12 +3,12 @@ import { AnimatePresence, motion, PanInfo } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
   Edit3,
   GripVertical,
-  Plus,
   RotateCcw,
   Trash2,
   X,
@@ -31,8 +31,11 @@ import { formatMinutesToPersian, generateId } from '../utils/formatters';
 interface DailyPlannerBoardProps {
   domains: DomainCategory[];
   blocks: DailyBlock[];
+  selectedDate: string;
+  onSelectDate: (isoDate: string) => void;
   onSaveBlock: (block: DailyBlock) => void;
   onDeleteBlock: (id: string) => void;
+  onOpenSchedule: () => void;
 }
 
 const FOCUS_LABELS: Record<number, string> = {
@@ -55,10 +58,12 @@ function getClosestPresetOrTarget(targetMinutes: number): number {
 export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   domains,
   blocks,
+  selectedDate,
+  onSelectDate,
   onSaveBlock,
   onDeleteBlock,
+  onOpenSchedule,
 }) => {
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayISO());
   const [showAddModal, setShowAddModal] = useState<'planned' | 'unplanned' | null>(null);
   const [editingBlock, setEditingBlock] = useState<DailyBlock | null>(null);
 
@@ -317,10 +322,10 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            تایم‌لاین شناور (اجرا و ثبت گزارش روزانه)
+            پایش برنامه (کارت‌های شناور چپ و راست)
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            برای ثبت نتیجه، هر کارت را به راست («موفقیت») یا چپ («عدم تحقق برنامه») بکشید یا روی مربع کناری کلیک کنید.
+            کارت‌های این صفحه بر پایه برنامه نوشته‌شده برای این تاریخ ساخته می‌شوند؛ هر کارت را به راست («موفقیت») یا چپ («عدم تحقق برنامه») پرتاب کنید.
           </p>
         </div>
 
@@ -329,7 +334,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
-              onClick={() => setSelectedDate(addDaysISO(selectedDate, -1))}
+              onClick={() => onSelectDate(addDaysISO(selectedDate, -1))}
               className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               aria-label="روز قبل"
             >
@@ -339,14 +344,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+              onChange={(e) => e.target.value && onSelectDate(e.target.value)}
               className="bg-transparent px-2 text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-200"
               aria-label="انتخاب تاریخ"
             />
 
             <button
               type="button"
-              onClick={() => setSelectedDate(addDaysISO(selectedDate, 1))}
+              onClick={() => onSelectDate(addDaysISO(selectedDate, 1))}
               className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               aria-label="روز بعد"
             >
@@ -356,7 +361,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             {!isToday && (
               <button
                 type="button"
-                onClick={() => setSelectedDate(todayISO)}
+                onClick={() => onSelectDate(todayISO)}
                 className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
               >
                 امروز
@@ -375,11 +380,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
           <button
             type="button"
-            onClick={() => openPlannedForm()}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+            onClick={onOpenSchedule}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--app-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
-            <Plus className="h-4 w-4" />
-            افزودن بلاک زمانی
+            <CalendarDays className="h-4 w-4" />
+            تنظیم برنامه هفته
           </button>
         </div>
       </div>
@@ -748,19 +753,33 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           {pendingBlocks.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900">
               <p className="text-base font-bold text-slate-800 dark:text-slate-200">
-                تایم‌لاین این روز خالی است
+                {dayBlocks.length === 0
+                  ? 'هنوز برنامه‌ای برای این تاریخ نوشته نشده است'
+                  : 'تمامی کارت‌های این روز پایش و ثبت شده‌اند'}
               </p>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                یک بلاک زمانی جدید تعریف کنید یا از بخش «اهداف و تسک‌ها» وظیفه‌ای به امروز بفرستید.
+                {dayBlocks.length === 0
+                  ? 'در بخش «برنامه» برنامه‌های این روز را تعریف کنید یا فعالیت خارج از برنامه ثبت نمایید.'
+                  : 'می‌توانید در ستون‌های چپ و راست نتیجه را مرور کنید یا فعالیت خارج از برنامه بیفزایید.'}
               </p>
-              <button
-                type="button"
-                onClick={() => openPlannedForm()}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
-              >
-                <Plus className="h-4 w-4" />
-                افزودن بلاک زمانی
-              </button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenSchedule}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--app-accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
+                >
+                  <CalendarDays className="h-4 w-4" />
+                  رفتن به بخش برنامه
+                </button>
+                <button
+                  type="button"
+                  onClick={openUnplannedForm}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Zap className="h-4 w-4 text-amber-600" />
+                  ثبت فعالیت خارج از برنامه
+                </button>
+              </div>
             </div>
           ) : (
             <AnimatePresence initial={false}>

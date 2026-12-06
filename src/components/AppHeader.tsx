@@ -1,34 +1,66 @@
 import React from 'react';
-import { Menu, Moon, Sun, Trash2, X } from 'lucide-react';
+import {
+  BarChart3,
+  CalendarDays,
+  CheckSquare,
+  Layers,
+  LayoutDashboard,
+  LucideIcon,
+  Menu,
+  Moon,
+  Settings,
+  Sparkles,
+  Sun,
+  Trash2,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { DeviceProfile } from '../hooks/useDeviceProfile';
 import { NavTab } from '../types';
 import { formatJalaliDate, getTodayISO } from '../utils/dateUtils';
 
 interface AppHeaderProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  onOpenDataModal: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   hasSampleData: boolean;
   onClearSampleData: () => void;
+  deviceProfile: DeviceProfile;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
+const TOP_NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'overview', label: 'نمای کلی' },
-  { id: 'tasks', label: 'اهداف و تسک‌ها' },
-  { id: 'planner', label: 'تایم‌لاین شناور' },
+  { id: 'schedule', label: 'برنامه' },
+  { id: 'monitor', label: 'پایش برنامه' },
   { id: 'finance', label: 'مدیریت مالی' },
-  { id: 'reports', label: 'گزارش' },
+  { id: 'reports', label: 'گزارش کلی' },
+];
+
+export const ALL_NAV_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  group: string;
+  icon: LucideIcon;
+}> = [
+  { id: 'overview', label: 'داشبورد مرکزی', group: 'اصلی', icon: LayoutDashboard },
+  { id: 'tasks', label: 'اهداف و تسک‌ها', group: 'اصلی', icon: CheckSquare },
+  { id: 'schedule', label: 'برنامه (هفتگی)', group: 'زمان و اجرا', icon: CalendarDays },
+  { id: 'monitor', label: 'پایش برنامه (کارت‌ها)', group: 'زمان و اجرا', icon: Layers },
+  { id: 'assistant', label: 'دستیار هوشمند آفلاین', group: 'تحلیل', icon: Sparkles },
+  { id: 'finance', label: 'مدیریت مالی', group: 'مالی و گزارش', icon: Wallet },
+  { id: 'reports', label: 'گزارش کلی', group: 'مالی و گزارش', icon: BarChart3 },
+  { id: 'settings', label: 'تنظیمات عمومی', group: 'سیستم', icon: Settings },
 ];
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   activeTab,
   onSelectTab,
-  onOpenDataModal,
   theme,
   onToggleTheme,
   hasSampleData,
   onClearSampleData,
+  deviceProfile,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const todayFormatted = formatJalaliDate(getTodayISO(), true);
@@ -42,14 +74,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('overview')}
-            className="shrink-0 whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900 transition-colors hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+            className="shrink-0 whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900 transition-colors hover:text-[var(--app-accent)] dark:text-white"
           >
             نظم‌یار
           </button>
 
           {/* Zone 2: 5 concise single-line text navigation links */}
-          <nav className="hidden items-center gap-6 md:flex" aria-label="ناوبری اصلی">
-            {NAV_ITEMS.map((item) => {
+          <nav className="hidden items-center gap-6 md:flex" aria-label="ناوبری سریع">
+            {TOP_NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
@@ -58,27 +90,39 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   onClick={() => onSelectTab(item.id)}
                   className={`relative shrink-0 whitespace-nowrap py-4 text-sm font-medium transition-colors ${
                     isActive
-                      ? 'text-blue-600 dark:text-blue-400'
+                      ? 'font-bold text-[var(--app-accent)]'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-600 dark:bg-blue-400" />
+                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--app-accent)]" />
                   )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action (plus mobile menu toggle only on small screens) */}
+          {/* Zone 3: 1 primary action (+ mobile menu toggle on small screens) */}
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={onOpenDataModal}
-              className="hidden shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 md:inline-flex dark:bg-blue-600 dark:hover:bg-blue-700"
+              onClick={() => onSelectTab('settings')}
+              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors md:inline-flex ${
+                activeTab === 'settings'
+                  ? 'border-slate-300 bg-slate-100 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
             >
-              پشتیبان و خروجی
+              <Settings
+                className="h-3.5 w-3.5"
+                style={
+                  activeTab === 'settings'
+                    ? { color: 'var(--app-active-icon-color)' }
+                    : undefined
+                }
+              />
+              تنظیمات عمومی
             </button>
 
             <button
@@ -92,12 +136,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile dropdown nav */}
+        {/* Mobile dropdown drawer */}
         {mobileMenuOpen && (
           <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-col gap-1">
-              {NAV_ITEMS.map((item) => {
+            <div className="grid grid-cols-1 gap-1">
+              {ALL_NAV_ITEMS.map((item) => {
                 const isActive = activeTab === item.id;
+                const Icon = item.icon;
                 return (
                   <button
                     key={item.id}
@@ -106,42 +151,36 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       onSelectTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`rounded-lg px-3 py-2.5 text-right text-sm font-medium ${
+                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-right text-sm font-medium transition-colors ${
                       isActive
-                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        ? 'bg-slate-100 font-bold text-slate-900 dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
                     }`}
                   >
-                    {item.label}
+                    <Icon
+                      className="h-4 w-4 shrink-0"
+                      style={isActive ? { color: 'var(--app-active-icon-color)' } : undefined}
+                    />
+                    <span>{item.label}</span>
                   </button>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenDataModal();
-                }}
-                className="mt-2 rounded-lg bg-slate-900 px-3 py-2.5 text-center text-sm font-medium text-white dark:bg-blue-600"
-              >
-                پشتیبان و خروجی (JSON / CSV)
-              </button>
             </div>
           </div>
         )}
       </header>
 
-      {/* Workspace sub-toolbar below header (date, theme toggle, clear sample data) */}
+      {/* Workspace Sub-Toolbar (Date, Detected Device Mode, Clear Sample Data, Theme Toggle) */}
       <div className="border-b border-slate-200/80 bg-slate-50/80 dark:border-slate-800/80 dark:bg-slate-950/80">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-            <span className="font-medium text-slate-800 dark:text-slate-200">{todayFormatted}</span>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">{todayFormatted}</span>
+            <span aria-hidden="true">·</span>
+            <span>نمای {deviceProfile.effectiveLayout === 'compact' ? 'موبایل / متمرکز' : 'دسکتاپ گسترده'}</span>
             {hasSampleData && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-amber-700 dark:text-amber-400">
-                  حالت داده‌های نمونه فعال است
-                </span>
+                <span className="text-amber-700 dark:text-amber-400">داده‌های نمونه فعال</span>
               </>
             )}
           </div>
@@ -177,6 +216,34 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               )}
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Mobile Compact Horizontal Quick Switcher for touch convenience */}
+      <div className="border-b border-slate-200 bg-white px-3 py-2 md:hidden dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {ALL_NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-slate-300 bg-slate-100 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white'
+                    : 'border-transparent bg-slate-50 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300'
+                }`}
+              >
+                <Icon
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={active ? { color: 'var(--app-active-icon-color)' } : undefined}
+                />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </>

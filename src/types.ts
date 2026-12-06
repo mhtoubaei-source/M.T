@@ -1,4 +1,12 @@
-export type NavTab = 'overview' | 'tasks' | 'planner' | 'finance' | 'reports';
+export type NavTab =
+  | 'overview'
+  | 'tasks'
+  | 'schedule'
+  | 'monitor'
+  | 'assistant'
+  | 'finance'
+  | 'reports'
+  | 'settings';
 
 export type TaskPriority = 'high' | 'medium' | 'low';
 export type TaskStatus = 'pending' | 'in_progress' | 'completed';
@@ -6,6 +14,32 @@ export type CardThrowState = 'pending' | 'done' | 'missed';
 export type ExpenseNecessity = 'essential' | 'discretionary';
 export type CommitmentStatus = 'paid' | 'pending';
 export type ReportTimeframe = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export type FontChoice = 'vazirmatn' | 'ibm_plex' | 'noto_naskh' | 'system';
+export type TextSizeChoice = 'small' | 'medium' | 'large';
+export type DensityChoice = 'compact' | 'standard' | 'relaxed';
+export type AccentChoice = 'blue' | 'emerald' | 'indigo' | 'amber';
+export type LayoutModeChoice = 'auto' | 'compact' | 'wide';
+
+export interface AppSettings {
+  theme: 'light' | 'dark';
+  fontFamily: FontChoice;
+  textSize: TextSizeChoice;
+  density: DensityChoice;
+  accent: AccentChoice;
+  activeIconColor: string;
+  layoutMode: LayoutModeChoice;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  theme: 'light',
+  fontFamily: 'vazirmatn',
+  textSize: 'medium',
+  density: 'standard',
+  accent: 'blue',
+  activeIconColor: '#2563eb',
+  layoutMode: 'auto',
+};
 
 export interface DomainCategory {
   id: string;
@@ -31,8 +65,8 @@ export interface DailyBlock {
   date: string; // YYYY-MM-DD
   title: string;
   domainId: string;
-  startTime: string; // HH:MM
-  endTime: string; // HH:MM
+  startTime: string; // HH:MM (24h: 00:00 .. 23:59)
+  endTime: string; // HH:MM (24h: 00:00 .. 23:59)
   targetMinutes: number;
   isUnplanned: boolean;
   linkedTaskId?: string;

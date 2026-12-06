@@ -3,11 +3,18 @@
 
 @layer base {
   :root {
-    font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --app-font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --app-base-size: 15px;
+    --app-accent: #2563eb;
+    --app-accent-hover: #1d4ed8;
+    --app-active-icon-color: #2563eb;
+    --app-row-py: 0.75rem;
+    font-family: var(--app-font-family);
+    font-size: var(--app-base-size);
   }
 
   body {
-    font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    font-family: var(--app-font-family);
     overflow-x: hidden;
   }
 }
@@ -17,8 +24,13 @@
 }
 
 .font-mono-num {
-  font-family: "Vazirmatn", "JetBrains Mono", monospace;
+  font-family: var(--app-font-family), "JetBrains Mono", monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.density-row {
+  padding-top: var(--app-row-py);
+  padding-bottom: var(--app-row-py);
 }
 
 @media (prefers-reduced-motion: reduce) {

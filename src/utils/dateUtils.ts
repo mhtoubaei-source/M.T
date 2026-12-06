@@ -1,5 +1,30 @@
 import { FixedCommitment, ReportTimeframe } from '../types';
 
+export const PERSIAN_WEEKDAYS = [
+  'شنبه',
+  'یکشنبه',
+  'دوشنبه',
+  'سه‌شنبه',
+  'چهارشنبه',
+  'پنجشنبه',
+  'جمعه',
+] as const;
+
+export const PERSIAN_MONTH_NAMES = [
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
+] as const;
+
 export function getTodayISO(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -47,6 +72,12 @@ export function getJalaliParts(isoDate: string): JalaliParts {
   }
 }
 
+export function getPersianWeekdayIndex(isoDate: string): number {
+  const d = parseISODateLocal(isoDate);
+  // Saturday = 0, Sunday = 1, ..., Friday = 6
+  return (d.getDay() + 1) % 7;
+}
+
 export function formatJalaliDate(isoDate: string, includeWeekday = false): string {
   if (!isoDate) return '—';
   const date = parseISODateLocal(isoDate);
@@ -76,10 +107,84 @@ export function formatJalaliShort(isoDate: string): string {
 }
 
 export function getPersianWeekStartISO(referenceISO: string): string {
-  const d = parseISODateLocal(referenceISO);
-  // In Persian calendar, week starts on Saturday (JS getDay() === 6)
-  const daysSinceSaturday = (d.getDay() + 1) % 7;
+  const daysSinceSaturday = getPersianWeekdayIndex(referenceISO);
   return addDaysISO(referenceISO, -daysSinceSaturday);
+}
+
+export interface WeekDayInfo {
+  iso: string;
+  weekdayIndex: number;
+  weekdayName: string;
+  jalaliShort: string;
+  jalaliDay: number;
+}
+
+export function getPersianWeekDays(referenceISO: string): WeekDayInfo[] {
+  const start = getPersianWeekStartISO(referenceISO);
+  return Array.from({ length: 7 }, (_, i) => {
+    const iso = addDaysISO(start, i);
+    const jp = getJalaliParts(iso);
+    return {
+      iso,
+      weekdayIndex: i,
+      weekdayName: PERSIAN_WEEKDAYS[i],
+      jalaliShort: formatJalaliShort(iso),
+      jalaliDay: jp.day,
+    };
+  });
+}
+
+export interface JalaliCalendarDay {
+  iso: string;
+  jalaliYear: number;
+  jalaliMonth: number;
+  jalaliDay: number;
+  weekdayIndex: number; // 0 (Sat) .. 6 (Fri)
+}
+
+export function getJalaliMonthDays(
+  targetYear: number,
+  targetMonth: number
+): JalaliCalendarDay[] {
+  // Find approximate Gregorian date then scan forward/backward to gather exact Jalali month days
+  // Roughly Jalali year Y month M starts around Gregorian year Y+621
+  const approxGregYear = targetYear + 621 + (targetMonth >= 10 ? 1 : 0);
+  const approxGregMonth = ((targetMonth + 2) % 12) + 1;
+  let cursorISO = `${approxGregYear}-${String(approxGregMonth).padStart(2, '0')}-15`;
+
+  // Walk until we hit the target year/month
+  for (let i = 0; i < 420; i++) {
+    const jp = getJalaliParts(cursorISO);
+    if (jp.year === targetYear && jp.month === targetMonth) break;
+    const targetVal = targetYear * 12 + targetMonth;
+    const curVal = jp.year * 12 + jp.month;
+    cursorISO = addDaysISO(cursorISO, curVal < targetVal ? 15 : -15);
+  }
+
+  // Rewind to day 1 of targetMonth
+  while (getJalaliParts(cursorISO).day > 1) {
+    cursorISO = addDaysISO(cursorISO, -1);
+    const jp = getJalaliParts(cursorISO);
+    if (jp.year !== targetYear || jp.month !== targetMonth) {
+      cursorISO = addDaysISO(cursorISO, 1);
+      break;
+    }
+  }
+
+  const days: JalaliCalendarDay[] = [];
+  for (let i = 0; i < 32; i++) {
+    const jp = getJalaliParts(cursorISO);
+    if (jp.year !== targetYear || jp.month !== targetMonth) break;
+    days.push({
+      iso: cursorISO,
+      jalaliYear: jp.year,
+      jalaliMonth: jp.month,
+      jalaliDay: jp.day,
+      weekdayIndex: getPersianWeekdayIndex(cursorISO),
+    });
+    cursorISO = addDaysISO(cursorISO, 1);
+  }
+  return days;
 }
 
 export function isDateInRange(
@@ -152,11 +257,40 @@ export function getCommitmentAlertState(
   };
 }
 
+export function timeToMinutes(hhmm: string): number {
+  if (!hhmm || !hhmm.includes(':')) return 0;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return Math.max(0, Math.min(23 * 60 + 59, h * 60 + m));
+}
+
+export function minutesTo24hTime(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
 export function computeDurationMinutes(startTime: string, endTime: string): number {
   if (!startTime || !endTime) return 60;
-  const [sh, sm] = startTime.split(':').map(Number);
-  const [eh, em] = endTime.split(':').map(Number);
-  if ([sh, sm, eh, em].some(Number.isNaN)) return 60;
-  const diff = eh * 60 + em - (sh * 60 + sm);
+  const startM = timeToMinutes(startTime);
+  const endM = timeToMinutes(endTime);
+  const diff = endM - startM;
   return diff > 0 ? diff : 30;
+}
+
+export function getNextDefaultTimeSlot(
+  lastEndTime: string,
+  lastDurationMinutes: number
+): { startTime: string; endTime: string; duration: number } {
+  const startM = timeToMinutes(lastEndTime);
+  const safeDuration = Math.max(10, Math.min(360, lastDurationMinutes || 60));
+  const rawEnd = startM + safeDuration;
+  const clampedEnd = Math.min(23 * 60 + 59, rawEnd);
+  const actualDuration = Math.max(10, clampedEnd - startM);
+  return {
+    startTime: minutesTo24hTime(startM),
+    endTime: minutesTo24hTime(clampedEnd),
+    duration: actualDuration,
+  };
 }

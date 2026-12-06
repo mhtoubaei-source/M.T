@@ -2,8 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
+  Clock,
   FileSpreadsheet,
+  Wallet,
 } from 'lucide-react';
+import { HeatmapCalendarView } from './HeatmapCalendarView';
 import {
   AppDatabase,
   DURATION_PRESETS,
@@ -32,6 +36,7 @@ import {
 
 interface ReportsViewProps {
   db: AppDatabase;
+  onOpenMonitorForDate: (isoDate: string) => void;
 }
 
 const TIMEFRAME_OPTIONS: Array<{ id: ReportTimeframe; label: string }> = [
@@ -41,7 +46,7 @@ const TIMEFRAME_OPTIONS: Array<{ id: ReportTimeframe; label: string }> = [
   { id: 'yearly', label: 'سالانه' },
 ];
 
-export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
+export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDate }) => {
   const [timeframe, setTimeframe] = useState<ReportTimeframe>('weekly');
   const [referenceDate, setReferenceDate] = useState<string>(getTodayISO());
   const [blockListTab, setBlockListTab] = useState<'all' | 'done' | 'missed'>('all');
@@ -253,9 +258,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
       {/* Header + Timeframe Controls */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            گزارش جامع عملکرد و مالی
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <BarChart3
+              className="h-6 w-6"
+              style={{ color: 'var(--app-active-icon-color)' }}
+            />
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              گزارش کلی (عملکرد، تقویم حرارتی و مالی)
+            </h1>
+          </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             جمع‌بندی دقیق برنامه‌های انجام‌شده و نشده، کیفیت تمرکز، علت‌یابی و تحلیل کامل مالی در بازه{' '}
             <strong className="text-slate-900 dark:text-white">{periodLabel}</strong>
@@ -317,7 +328,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
 
       {/* SECTION 1: TIME & PERFORMANCE DETAILS */}
       <section className="space-y-5">
-        <div className="border-b border-slate-200 pb-2 dark:border-slate-800">
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+          <Clock className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
             ۰۱. جزئیات عملکرد برنامه‌ها، زمان و کیفیت تمرکز
           </h2>
@@ -658,11 +670,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
         </div>
       </section>
 
-      {/* SECTION 2: FINANCIAL REPORT DETAILS */}
+      {/* SECTION 2: EMBEDDED JALALI HEATMAP CALENDAR */}
+      <section aria-label="تقویم حرارتی عملکرد">
+        <HeatmapCalendarView
+          db={db}
+          onOpenMonitorForDate={onOpenMonitorForDate}
+          embedded
+        />
+      </section>
+
+      {/* SECTION 3: FINANCIAL REPORT DETAILS */}
       <section className="space-y-5">
-        <div className="border-b border-slate-200 pb-2 dark:border-slate-800">
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+          <Wallet className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-            ۰۲. جزئیات گزارش مالی، دسته‌بندی‌ها و ضروری در برابر اختیاری
+            ۰۳. جزئیات گزارش مالی، دسته‌بندی‌ها و ضروری در برابر اختیاری
           </h2>
         </div>
 
