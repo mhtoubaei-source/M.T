@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import {
   AppDatabase,
+  DURATION_PRESETS,
   ReportTimeframe,
 } from '../types';
 import {
@@ -139,17 +140,49 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
     });
   }, [db.domains, rangeBlocks]);
 
-  // Miss Reasons Aggregation
+  // Miss Reasons Aggregation ("عدم تحقق برنامه")
   const missReasonSummary = useMemo(() => {
     const counts = new Map<string, number>();
     missedBlocks.forEach((b) => {
-      const key = b.missReasonTag?.trim() || 'بدون برچسب علت';
+      const key = b.missReasonTag?.trim() || 'بدون توضیح';
       counts.set(key, (counts.get(key) ?? 0) + 1);
     });
     return Array.from(counts.entries())
       .map(([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count);
   }, [missedBlocks]);
+
+  // Success Duration Presets Breakdown (10..60+ min)
+  const durationBucketStats = useMemo(() => {
+    const buckets: Array<{ id: string; label: string; count: number; totalFocus: number; focusN: number }> = [
+      ...DURATION_PRESETS.map((p) => ({
+        id: String(p.minutes),
+        label: p.minutes === 60 ? '۱ ساعت (۶۰ دقیقه)' : p.label,
+        count: 0,
+        totalFocus: 0,
+        focusN: 0,
+      })),
+      { id: 'over60', label: 'بیش از ۱ ساعت', count: 0, totalFocus: 0, focusN: 0 },
+    ];
+
+    doneBlocks.forEach((b) => {
+      const mins = b.actualMinutes ?? b.targetMinutes;
+      let idx = 6;
+      if (mins <= 15) idx = 0;
+      else if (mins <= 25) idx = 1;
+      else if (mins <= 35) idx = 2;
+      else if (mins <= 45) idx = 3;
+      else if (mins <= 55) idx = 4;
+      else if (mins <= 65) idx = 5;
+      buckets[idx].count += 1;
+      if (typeof b.focusScore === 'number' && b.focusScore > 0) {
+        buckets[idx].totalFocus += b.focusScore;
+        buckets[idx].focusN += 1;
+      }
+    });
+
+    return buckets;
+  }, [doneBlocks]);
 
   // Financial filtering in timeframe
   const rangeIncomes = useMemo(
@@ -294,15 +327,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              کارت‌های سبز (راست) در برابر قرمز (چپ)
+              موفقیت (راست) در برابر عدم تحقق برنامه (چپ)
             </span>
-            <div className="mt-2 flex items-baseline gap-3 tabular-nums">
+            <div className="mt-2 flex items-baseline gap-2.5 tabular-nums">
               <span className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
-                {doneBlocks.length.toLocaleString('fa-IR')} سبز
+                {doneBlocks.length.toLocaleString('fa-IR')} موفقیت
               </span>
               <span className="text-slate-300 dark:text-slate-700">/</span>
-              <span className="text-xl font-bold text-rose-600 dark:text-rose-400">
-                {missedBlocks.length.toLocaleString('fa-IR')} قرمز
+              <span className="text-xl font-bold text-rose-600 dark:text-rose-300">
+                {missedBlocks.length.toLocaleString('fa-IR')} عدم تحقق
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
@@ -367,7 +400,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                 <thead className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   <tr>
                     <th className="pb-2.5">حوزه</th>
-                    <th className="pb-2.5">سبز / قرمز</th>
+                    <th className="pb-2.5">موفقیت / عدم تحقق</th>
                     <th className="pb-2.5">زمان هدف / واقعی</th>
                     <th className="pb-2.5 text-left">میانگین تمرکز</th>
                   </tr>
@@ -383,7 +416,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                           {row.doneCount.toLocaleString('fa-IR')}
                         </span>
                         <span className="mx-1 text-slate-400">/</span>
-                        <span className="font-semibold text-rose-600 dark:text-rose-400">
+                        <span className="font-semibold text-rose-600 dark:text-rose-300">
                           {row.missedCount.toLocaleString('fa-IR')}
                         </span>
                       </td>
@@ -403,14 +436,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
             </div>
           </div>
 
-          {/* Missed Reasons Analysis */}
+          {/* Unfulfilled Reasons Analysis (Constructive) */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              تحلیل علت‌های انجام نشدن کارها (کارت‌های قرمز)
+              مرور دلایل «عدم تحقق برنامه»
             </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              شناسایی الگوهای تداخل و موانع اجرایی برای تنظیم واقع‌بینانه‌تر برنامه
+            </p>
             {missReasonSummary.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                در این بازه زمانی هیچ کارت انجام‌نشده‌ای (قرمز) ثبت نشده است.
+                در این بازه زمانی موردی در مسیر «عدم تحقق برنامه» ثبت نشده است.
               </p>
             ) : (
               <div className="mt-4 space-y-3">
@@ -428,7 +464,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                       </div>
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                         <div
-                          className="h-full rounded-full bg-rose-500 dark:bg-rose-400"
+                          className="h-full rounded-full bg-rose-500/80 dark:bg-rose-400/80"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -440,11 +476,54 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
           </div>
         </div>
 
-        {/* Full List of Green (Right) and Red (Left) Cards */}
+        {/* Success Duration Buckets (10 to 60 minutes) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                تفکیک بازه‌های زمانی ثبت‌شده در مسیر «موفقیت» (۱۰ تا ۶۰ دقیقه)
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                تعداد فعالیت‌های موفق و میانگین تمرکز در هر بازه زمانی
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+              مجموع موفقیت: {doneBlocks.length.toLocaleString('fa-IR')} مورد
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            {durationBucketStats.map((bucket) => {
+              const bucketAvgFocus =
+                bucket.focusN > 0 ? bucket.totalFocus / bucket.focusN : 0;
+              return (
+                <div
+                  key={bucket.id}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                >
+                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {bucket.label}
+                  </div>
+                  <div className="mt-1.5 text-lg font-bold text-slate-900 tabular-nums dark:text-white">
+                    {bucket.count.toLocaleString('fa-IR')}{' '}
+                    <span className="text-xs font-normal text-slate-500">مورد</span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                    {bucket.focusN > 0
+                      ? `تمرکز ${formatScore(bucketAvgFocus)} / ۵`
+                      : 'بدون ثبت'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Full List of Success (Right) and Unfulfilled (Left) Cards */}
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              فهرست کامل کارهای سبز (پرتاب به راست) و قرمز (پرتاب به چپ)
+              فهرست کامل «موفقیت» (مسیر راست) و «عدم تحقق برنامه» (مسیر چپ)
             </h3>
 
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
@@ -453,11 +532,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                   { id: 'all', label: `همه (${resolvedTotal.toLocaleString('fa-IR')})` },
                   {
                     id: 'done',
-                    label: `سبز / انجام‌شده (${doneBlocks.length.toLocaleString('fa-IR')})`,
+                    label: `موفقیت (${doneBlocks.length.toLocaleString('fa-IR')})`,
                   },
                   {
                     id: 'missed',
-                    label: `قرمز / انجام‌نشده (${missedBlocks.length.toLocaleString('fa-IR')})`,
+                    label: `عدم تحقق برنامه (${missedBlocks.length.toLocaleString('fa-IR')})`,
                   },
                 ] as const
               ).map((t) => (
@@ -511,12 +590,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                             {isDone ? (
                               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                                 <ArrowRight className="h-3.5 w-3.5" />
-                                سبز (انجام شد)
+                                موفقیت
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-300">
                                 <ArrowLeft className="h-3.5 w-3.5" />
-                                قرمز (انجام نشد)
+                                عدم تحقق برنامه
                               </span>
                             )}
                           </td>
@@ -560,12 +639,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db }) => {
                           <td className="px-4 py-3 text-xs">
                             {isDone ? (
                               <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
-                                امتیاز تمرکز: {(b.focusScore ?? 0).toLocaleString('fa-IR')} از ۵
+                                تمرکز: {(b.focusScore ?? 0).toLocaleString('fa-IR')} از ۵
                               </span>
                             ) : (
-                              <span className="text-rose-700 dark:text-rose-400">
+                              <span className="text-rose-700 dark:text-rose-300">
                                 {[b.missReasonTag, b.missReasonText].filter(Boolean).join(' — ') ||
-                                  'بدون علت'}
+                                  'ثبت بدون توضیح'}
                               </span>
                             )}
                           </td>

@@ -121,7 +121,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
           >
             <Layers className="h-4 w-4" />
-            مدیریت کارت‌های امروز ({pendingToday.length.toLocaleString('fa-IR')} در صف)
+            تایم‌لاین شناور امروز ({pendingToday.length.toLocaleString('fa-IR')} در صف)
           </button>
           <button
             type="button"
@@ -139,24 +139,24 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           {/* Right vs Left Thrown Cards */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span>وضعیت کارت‌های امروز</span>
+              <span>وضعیت تایم‌لاین امروز</span>
               <Target className="h-4 w-4 text-slate-400" />
             </div>
-            <div className="mt-3 flex items-baseline gap-4 tabular-nums">
-              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <div className="mt-3 flex items-baseline gap-3 tabular-nums">
+              <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                 <ArrowRight className="h-4 w-4" />
                 <span className="text-2xl font-bold">
                   {doneToday.length.toLocaleString('fa-IR')}
                 </span>
-                <span className="text-xs font-medium">راست (سبز)</span>
+                <span className="text-xs font-medium">موفقیت</span>
               </div>
               <span className="text-slate-300 dark:text-slate-700">|</span>
-              <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+              <div className="flex items-center gap-1 text-rose-600 dark:text-rose-300">
                 <ArrowLeft className="h-4 w-4" />
                 <span className="text-2xl font-bold">
                   {missedToday.length.toLocaleString('fa-IR')}
                 </span>
-                <span className="text-xs font-medium">چپ (قرمز)</span>
+                <span className="text-xs font-medium">عدم تحقق</span>
               </div>
             </div>
             <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">

@@ -16,7 +16,7 @@ interface AppHeaderProps {
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'overview', label: 'نمای کلی' },
   { id: 'tasks', label: 'اهداف و تسک‌ها' },
-  { id: 'planner', label: 'برنامه روزانه' },
+  { id: 'planner', label: 'تایم‌لاین شناور' },
   { id: 'finance', label: 'مدیریت مالی' },
   { id: 'reports', label: 'گزارش' },
 ];

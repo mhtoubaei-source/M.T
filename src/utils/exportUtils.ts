@@ -45,11 +45,11 @@ export function exportBlocksCSV(db: AppDatabase): void {
     'ساعت پایان',
     'زمان هدف (دقیقه)',
     'زمان واقعی (دقیقه)',
-    'وضعیت پرتاب',
+    'وضعیت ثبت',
     'امتیاز تمرکز (۱ تا ۵)',
     'خارج از برنامه',
-    'علت انجام نشدن',
-    'توضیحات علت',
+    'دلیل عدم تحقق برنامه',
+    'توضیحات',
   ];
   const rows = db.blocks.map((b) => [
     b.date,
@@ -60,7 +60,11 @@ export function exportBlocksCSV(db: AppDatabase): void {
     b.endTime,
     b.targetMinutes,
     b.actualMinutes ?? '',
-    b.state === 'done' ? 'انجام شد (راست)' : b.state === 'missed' ? 'انجام نشد (چپ)' : 'در انتظار',
+    b.state === 'done'
+      ? 'موفقیت (راست)'
+      : b.state === 'missed'
+      ? 'عدم تحقق برنامه (چپ)'
+      : 'در انتظار',
     b.focusScore ?? '',
     b.isUnplanned ? 'بله' : 'خیر',
     b.missReasonTag ?? '',

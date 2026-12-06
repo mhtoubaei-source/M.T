@@ -105,10 +105,19 @@ export const FIXED_COMMITMENT_CATEGORIES = [
   'سایر',
 ] as const;
 
+export const DURATION_PRESETS = [
+  { minutes: 10, label: '۱۰ دقیقه' },
+  { minutes: 20, label: '۲۰ دقیقه' },
+  { minutes: 30, label: '۳۰ دقیقه' },
+  { minutes: 40, label: '۴۰ دقیقه' },
+  { minutes: 50, label: '۵۰ دقیقه' },
+  { minutes: 60, label: '۱ ساعت' },
+] as const;
+
 export const MISS_REASON_TAGS = [
-  'خستگی',
   'تداخل برنامه',
-  'کار فوری',
-  'کمبود تمرکز',
+  'خستگی',
+  'اولویت فوری',
+  'تغییر شرایط',
   'طولانی شدن کار قبلی',
 ] as const;

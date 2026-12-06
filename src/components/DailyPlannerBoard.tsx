@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, PanInfo } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Edit3,
+  GripVertical,
   Plus,
   RotateCcw,
   Trash2,
@@ -16,6 +17,7 @@ import {
 import {
   DailyBlock,
   DomainCategory,
+  DURATION_PRESETS,
   MISS_REASON_TAGS,
 } from '../types';
 import {
@@ -41,6 +43,15 @@ const FOCUS_LABELS: Record<number, string> = {
   5: 'عالی و عمیق',
 };
 
+function getClosestPresetOrTarget(targetMinutes: number): number {
+  if (targetMinutes <= 10) return 10;
+  if (targetMinutes <= 60) {
+    const exact = DURATION_PRESETS.find((p) => p.minutes === targetMinutes);
+    if (exact) return exact.minutes;
+  }
+  return targetMinutes;
+}
+
 export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   domains,
   blocks,
@@ -57,15 +68,21 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     mode: 'done' | 'missed';
   } | null>(null);
 
-  // Done form state
-  const [actualMinutesInput, setActualMinutesInput] = useState<number>(60);
+  // Live drag feedback indicator per card
+  const [dragPreview, setDragPreview] = useState<{
+    blockId: string;
+    side: 'right' | 'left' | null;
+  } | null>(null);
+
+  // Done ("موفقیت") form state
+  const [actualMinutesInput, setActualMinutesInput] = useState<number>(30);
   const [focusScoreInput, setFocusScoreInput] = useState<number>(4);
 
-  // Missed form state
+  // Missed ("عدم تحقق برنامه") form state
   const [missTagInput, setMissTagInput] = useState<string>('');
   const [missTextInput, setMissTextInput] = useState<string>('');
 
-  // Animating throw state (brief green/red highlight + flight before moving column)
+  // Animating throw state (brief green/soft-red highlight + flight before moving column)
   const [flyingCard, setFlyingCard] = useState<{
     id: string;
     direction: 'right' | 'left';
@@ -85,7 +102,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [formEndTime, setFormEndTime] = useState('10:00');
   const [formTargetMinutes, setFormTargetMinutes] = useState(60);
   const [formDeliverable, setFormDeliverable] = useState('');
-  const [formUnplannedMinutes, setFormUnplannedMinutes] = useState(45);
+  const [formUnplannedMinutes, setFormUnplannedMinutes] = useState(30);
   const [formUnplannedFocus, setFormUnplannedFocus] = useState(4);
 
   const domainMap = new Map(domains.map((d) => [d.id, d.name]));
@@ -123,7 +140,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setEditingBlock(null);
     setFormTitle('');
     setFormDomainId(domains[0]?.id ?? 'work');
-    setFormUnplannedMinutes(45);
+    setFormUnplannedMinutes(30);
     setFormUnplannedFocus(4);
     setShowAddModal('unplanned');
   };
@@ -190,19 +207,19 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setShowAddModal(null);
   };
 
-  const openRightDoneForm = (block: DailyBlock) => {
-    setActualMinutesInput(block.targetMinutes);
-    setFocusScoreInput(4);
+  const openRightSuccessForm = (block: DailyBlock) => {
+    setActualMinutesInput(getClosestPresetOrTarget(block.targetMinutes));
+    setFocusScoreInput(block.focusScore ?? 4);
     setActivePanel({ blockId: block.id, mode: 'done' });
   };
 
-  const openLeftMissedForm = (block: DailyBlock) => {
-    setMissTagInput('');
-    setMissTextInput('');
+  const openLeftUnfulfilledForm = (block: DailyBlock) => {
+    setMissTagInput(block.missReasonTag ?? '');
+    setMissTextInput(block.missReasonText ?? '');
     setActivePanel({ blockId: block.id, mode: 'missed' });
   };
 
-  const submitDoneThrow = (block: DailyBlock) => {
+  const submitSuccessThrow = (block: DailyBlock) => {
     const mins = Math.max(1, Number(actualMinutesInput) || block.targetMinutes);
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'right' });
@@ -222,7 +239,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     }, 280);
   };
 
-  const submitMissedThrow = (block: DailyBlock) => {
+  const submitUnfulfilledThrow = (block: DailyBlock) => {
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'left' });
 
@@ -256,6 +273,41 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     }
   };
 
+  const handleSwitchBlockToEdit = (block: DailyBlock, targetMode: 'done' | 'missed') => {
+    onSaveBlock({
+      ...block,
+      state: 'pending',
+    });
+    if (targetMode === 'done') {
+      openRightSuccessForm(block);
+    } else {
+      openLeftUnfulfilledForm(block);
+    }
+  };
+
+  const handleCardDrag = (blockId: string, _event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (info.offset.x > 45) {
+      setDragPreview({ blockId, side: 'right' });
+    } else if (info.offset.x < -45) {
+      setDragPreview({ blockId, side: 'left' });
+    } else {
+      setDragPreview(null);
+    }
+  };
+
+  const handleCardDragEnd = (
+    block: DailyBlock,
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo
+  ) => {
+    setDragPreview(null);
+    if (info.offset.x > 65) {
+      openRightSuccessForm(block);
+    } else if (info.offset.x < -65) {
+      openLeftUnfulfilledForm(block);
+    }
+  };
+
   const todayISO = getTodayISO();
   const isToday = selectedDate === todayISO;
 
@@ -265,10 +317,10 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            برنامه روزانه با کارت‌های تعاملی
+            تایم‌لاین شناور (اجرا و ثبت گزارش روزانه)
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            برای هر کارت، گزینه سمت راست (انجام شد / سبز) یا گزینه سمت چپ (انجام نشد / قرمز) را بزنید.
+            برای ثبت نتیجه، هر کارت را به راست («موفقیت») یا چپ («عدم تحقق برنامه») بکشید یا روی مربع کناری کلیک کنید.
           </p>
         </div>
 
@@ -339,9 +391,9 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             {formatJalaliDate(selectedDate, true)}
           </span>
           <span className="text-slate-300 dark:text-slate-700">|</span>
-          <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-            در صف: {pendingBlocks.length.toLocaleString('fa-IR')} · انجام‌شده:{' '}
-            {doneBlocks.length.toLocaleString('fa-IR')} · انجام‌نشده:{' '}
+          <span className="text-xs text-slate-600 tabular-nums dark:text-slate-400">
+            در صف: {pendingBlocks.length.toLocaleString('fa-IR')} · موفقیت:{' '}
+            {doneBlocks.length.toLocaleString('fa-IR')} · عدم تحقق برنامه:{' '}
             {missedBlocks.length.toLocaleString('fa-IR')}
           </span>
         </div>
@@ -352,11 +404,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               className={`font-medium ${
                 lastThrown.direction === 'right'
                   ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-rose-700 dark:text-rose-400'
+                  : 'text-rose-700 dark:text-rose-300'
               }`}
             >
-              «{lastThrown.title}» به سمت{' '}
-              {lastThrown.direction === 'right' ? 'راست (انجام شد)' : 'چپ (انجام نشد)'} پرتاب شد.
+              «{lastThrown.title}» در مسیر{' '}
+              {lastThrown.direction === 'right'
+                ? 'راست (موفقیت)'
+                : 'چپ (عدم تحقق برنامه)'}{' '}
+              ثبت شد.
             </span>
             <button
               type="button"
@@ -489,7 +544,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   type="submit"
                   className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
                 >
-                  {editingBlock ? 'ذخیره تغییرات' : 'افزودن کارت به صف'}
+                  {editingBlock ? 'ذخیره تغییرات' : 'افزودن کارت به تایم‌لاین'}
                 </button>
               </div>
             </form>
@@ -528,7 +583,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  مدت زمان صرف‌شده (دقیقه)
+                  مدت زمان انجام کار
                 </label>
                 <input
                   type="number"
@@ -541,8 +596,30 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               </div>
 
               <div className="md:col-span-4">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  انتخاب سریع بازه زمانی
+                </span>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {DURATION_PRESETS.map((preset) => (
+                    <button
+                      key={preset.minutes}
+                      type="button"
+                      onClick={() => setFormUnplannedMinutes(preset.minutes)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums ${
+                        formUnplannedMinutes === preset.minutes
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="md:col-span-4">
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  امتیاز تمرکز (۱ تا ۵)
+                  میزان تمرکز (۱ تا ۵)
                 </label>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {[1, 2, 3, 4, 5].map((score) => (
@@ -574,7 +651,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   type="submit"
                   className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
                 >
-                  ثبت در انجام‌شده‌های امروز
+                  ثبت در مسیر موفقیت
                 </button>
               </div>
             </form>
@@ -582,19 +659,19 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
         </div>
       )}
 
-      {/* 3-Column Throwing Workspace: Physical LEFT (Red/Missed) — CENTER (Pending Cards) — Physical RIGHT (Green/Done) */}
+      {/* 3-Column Throwing Workspace: Physical LEFT (عدم تحقق برنامه) — CENTER (تایم‌لاین شناور) — Physical RIGHT (موفقیت) */}
       <div dir="ltr" className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* PHYSICAL LEFT COLUMN: MISSED (RED) */}
+        {/* PHYSICAL LEFT COLUMN: عدم تحقق برنامه (قرمز ملایم/هشدار) */}
         <section
           dir="rtl"
-          className="order-3 rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 lg:order-1 lg:col-span-3 dark:border-rose-900/50 dark:bg-rose-950/15"
+          className="order-3 rounded-xl border border-rose-200/70 bg-rose-50/35 p-4 lg:order-1 lg:col-span-3 dark:border-rose-900/40 dark:bg-rose-950/15"
         >
-          <div className="flex items-center justify-between border-b border-rose-200/70 pb-3 dark:border-rose-900/40">
-            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
+          <div className="flex items-center justify-between border-b border-rose-200/60 pb-3 dark:border-rose-900/40">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
               <ArrowLeft className="h-4 w-4" />
-              <h2 className="text-sm font-bold">پرتاب به چپ · انجام‌نشده</h2>
+              <h2 className="text-sm font-bold">مسیر چپ · عدم تحقق برنامه</h2>
             </div>
-            <span className="text-xs font-bold text-rose-700 tabular-nums dark:text-rose-400">
+            <span className="text-xs font-bold text-rose-700 tabular-nums dark:text-rose-300">
               {missedBlocks.length.toLocaleString('fa-IR')}
             </span>
           </div>
@@ -602,7 +679,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="mt-3 space-y-2.5">
             {missedBlocks.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                کارتی به سمت چپ پرتاب نشده است.
+                موردی در مسیر عدم تحقق برنامه ثبت نشده است.
               </p>
             ) : (
               <AnimatePresence initial={false}>
@@ -614,7 +691,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -40 }}
                     transition={{ duration: 0.2 }}
-                    className="rounded-lg border border-rose-200 bg-white p-3.5 dark:border-rose-900/60 dark:bg-slate-900"
+                    className="rounded-lg border border-rose-200/90 bg-white p-3.5 dark:border-rose-900/50 dark:bg-slate-900"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">
@@ -633,22 +710,30 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
-                        هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
+                        زمان هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
                       </span>
                     </div>
                     {(block.missReasonTag || block.missReasonText) && (
-                      <p className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-400">
-                        علت: {[block.missReasonTag, block.missReasonText].filter(Boolean).join(' — ')}
+                      <p className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+                        دلیل ثبت‌شده:{' '}
+                        {[block.missReasonTag, block.missReasonText].filter(Boolean).join(' — ')}
                       </p>
                     )}
-                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2 dark:border-slate-800">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchBlockToEdit(block, 'done')}
+                        className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        تغییر به موفقیت
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleUndoBlock(block)}
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        بازگردانی به صف
+                        بازگردانی
                       </button>
                     </div>
                   </motion.div>
@@ -663,7 +748,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           {pendingBlocks.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900">
               <p className="text-base font-bold text-slate-800 dark:text-slate-200">
-                صف کارت‌های این روز خالی است
+                تایم‌لاین این روز خالی است
               </p>
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                 یک بلاک زمانی جدید تعریف کنید یا از بخش «اهداف و تسک‌ها» وظیفه‌ای به امروز بفرستید.
@@ -684,15 +769,27 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   activePanel?.blockId === block.id && activePanel.mode === 'done';
                 const isMissedFormOpen =
                   activePanel?.blockId === block.id && activePanel.mode === 'missed';
+                const isAnyFormOpen = isDoneFormOpen || isMissedFormOpen;
                 const isFlyingRight =
                   flyingCard?.id === block.id && flyingCard.direction === 'right';
                 const isFlyingLeft =
                   flyingCard?.id === block.id && flyingCard.direction === 'left';
+                const isDraggingRight =
+                  dragPreview?.blockId === block.id && dragPreview.side === 'right';
+                const isDraggingLeft =
+                  dragPreview?.blockId === block.id && dragPreview.side === 'left';
 
                 return (
                   <motion.div
                     key={block.id}
                     layout
+                    drag={isAnyFormOpen ? false : 'x'}
+                    dragConstraints={{ left: -120, right: 120 }}
+                    dragElastic={0.35}
+                    dragSnapToOrigin
+                    onDrag={(event, info) => handleCardDrag(block.id, event, info)}
+                    onDragEnd={(event, info) => handleCardDragEnd(block, event, info)}
+                    whileDrag={{ scale: 1.01, cursor: 'grabbing' }}
                     initial={{ opacity: 0, y: 12 }}
                     animate={
                       isFlyingRight
@@ -712,41 +809,56 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         : { x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }
                     }
                     exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                     className={`overflow-hidden rounded-xl border shadow-sm transition-colors ${
-                      isFlyingRight
-                        ? 'border-emerald-500 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950/60'
-                        : isFlyingLeft
-                        ? 'border-rose-500 bg-rose-50 dark:border-rose-500 dark:bg-rose-950/60'
+                      isFlyingRight || isDraggingRight
+                        ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/50'
+                        : isFlyingLeft || isDraggingLeft
+                        ? 'border-rose-400 bg-rose-50/70 dark:border-rose-500 dark:bg-rose-950/50'
                         : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
                     }`}
                   >
-                    {/* Physical 3-Zone Rectangular Floating Card: Left Button | Center Content | Right Button */}
+                    {/* Physical 3-Zone Rectangular Floating Card: Left Option (عدم تحقق برنامه) | Center Content | Right Option (موفقیت) */}
                     <div dir="ltr" className="flex items-stretch">
-                      {/* PHYSICAL LEFT OPTION: MISSED (RED) */}
+                      {/* PHYSICAL LEFT OPTION: عدم تحقق برنامه */}
                       <button
                         type="button"
                         onClick={() =>
-                          isMissedFormOpen ? setActivePanel(null) : openLeftMissedForm(block)
-                        }
-                        className={`flex w-20 shrink-0 flex-col items-center justify-center gap-1 border-r px-2 py-4 text-center transition-colors sm:w-24 ${
                           isMissedFormOpen
+                            ? setActivePanel(null)
+                            : openLeftUnfulfilledForm(block)
+                        }
+                        className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1.5 border-r px-2 py-4 text-center transition-colors sm:w-28 ${
+                          isMissedFormOpen || isDraggingLeft
                             ? 'border-rose-200 bg-rose-600 text-white dark:border-rose-900'
-                            : 'border-slate-100 bg-slate-50/70 text-rose-600 hover:bg-rose-50 dark:border-slate-800 dark:bg-slate-800/40 dark:text-rose-400 dark:hover:bg-rose-950/40'
+                            : 'border-slate-100 bg-rose-50/40 text-rose-700 hover:bg-rose-50 dark:border-slate-800 dark:bg-rose-950/20 dark:text-rose-300 dark:hover:bg-rose-950/40'
                         }`}
-                        title="گزینه سمت چپ: انجام نشد"
+                        title="مسیر چپ: عدم تحقق برنامه"
                       >
-                        <ArrowLeft className="h-5 w-5" />
-                        <span className="text-xs font-bold leading-tight">انجام نشد</span>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span className="text-[11px] font-bold leading-snug">
+                          عدم تحقق برنامه
+                        </span>
                       </button>
 
-                      {/* CENTER CARD CONTENT */}
-                      <div dir="rtl" className="flex min-w-0 flex-1 flex-col justify-between p-4">
+                      {/* CENTER CARD CONTENT (DRAGGABLE) */}
+                      <div
+                        dir="rtl"
+                        className={`flex min-w-0 flex-1 flex-col justify-between p-4 ${
+                          !isAnyFormOpen ? 'cursor-grab active:cursor-grabbing' : ''
+                        }`}
+                      >
                         <div>
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-                              {block.title}
-                            </h3>
+                            <div className="flex items-start gap-2">
+                              <GripVertical
+                                className="mt-1 h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600"
+                                aria-hidden="true"
+                              />
+                              <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
+                                {block.title}
+                              </h3>
+                            </div>
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
@@ -767,7 +879,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             </div>
                           </div>
 
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 pr-6 text-xs text-slate-500 dark:text-slate-400">
                             <span className="inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums dark:text-slate-300">
                               <Clock className="h-3.5 w-3.5 text-slate-400" />
                               {block.startTime} تا {block.endTime}
@@ -781,86 +893,92 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                           </div>
 
                           {block.deliverableNote && (
-                            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+                            <p className="mt-1.5 pr-6 text-xs text-slate-600 dark:text-slate-300">
                               خروجی: {block.deliverableNote}
                             </p>
                           )}
                         </div>
                       </div>
 
-                      {/* PHYSICAL RIGHT OPTION: DONE (GREEN) */}
+                      {/* PHYSICAL RIGHT OPTION: موفقیت (سبز) */}
                       <button
                         type="button"
                         onClick={() =>
-                          isDoneFormOpen ? setActivePanel(null) : openRightDoneForm(block)
+                          isDoneFormOpen ? setActivePanel(null) : openRightSuccessForm(block)
                         }
-                        className={`flex w-20 shrink-0 flex-col items-center justify-center gap-1 border-l px-2 py-4 text-center transition-colors sm:w-24 ${
-                          isDoneFormOpen
+                        className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1.5 border-l px-2 py-4 text-center transition-colors sm:w-28 ${
+                          isDoneFormOpen || isDraggingRight
                             ? 'border-emerald-200 bg-emerald-600 text-white dark:border-emerald-900'
-                            : 'border-slate-100 bg-slate-50/70 text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:bg-slate-800/40 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
+                            : 'border-slate-100 bg-emerald-50/40 text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:bg-emerald-950/20 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
                         }`}
-                        title="گزینه سمت راست: انجام شد"
+                        title="مسیر راست: موفقیت"
                       >
-                        <ArrowRight className="h-5 w-5" />
-                        <span className="text-xs font-bold leading-tight">انجام شد</span>
+                        <ArrowRight className="h-4 w-4" />
+                        <span className="text-xs font-bold leading-snug">موفقیت</span>
                       </button>
                     </div>
 
-                    {/* INLINE FORM FOR RIGHT OPTION (DONE: Actual Time + Focus 1-5) */}
+                    {/* INLINE FORM FOR RIGHT OPTION: موفقیت (Duration Presets 10..60 + Custom + Focus 1-5) */}
                     {isDoneFormOpen && (
                       <div
                         dir="rtl"
                         className="border-t border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20"
                       >
-                        <div className="space-y-3.5">
+                        <div className="space-y-4">
                           <div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                ۱. زمان واقعی انجام کار (دقیقه)
-                              </label>
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                ۱. مدت زمان انجام کار را انتخاب کنید
+                              </span>
                               <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                                 زمان هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
                               </span>
                             </div>
 
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                            {/* 10, 20, 30, 40, 50, 60 (1 hour) Quick Presets */}
+                            <div className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                              {DURATION_PRESETS.map((preset) => {
+                                const isSelected = actualMinutesInput === preset.minutes;
+                                return (
+                                  <button
+                                    key={preset.minutes}
+                                    type="button"
+                                    onClick={() => setActualMinutesInput(preset.minutes)}
+                                    className={`rounded-lg border px-2 py-2 text-center text-xs font-bold transition-colors tabular-nums ${
+                                      isSelected
+                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Custom Minute Input */}
+                            <div className="mt-2.5 flex items-center gap-2">
+                              <label
+                                htmlFor={`custom-min-${block.id}`}
+                                className="text-xs text-slate-600 dark:text-slate-400"
+                              >
+                                یا عدد دلخواه (دقیقه):
+                              </label>
                               <input
+                                id={`custom-min-${block.id}`}
                                 type="number"
                                 min={1}
                                 max={720}
                                 value={actualMinutesInput}
                                 onChange={(e) => setActualMinutesInput(Number(e.target.value))}
-                                className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                               />
-                              <button
-                                type="button"
-                                onClick={() => setActualMinutesInput(block.targetMinutes)}
-                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                              >
-                                برابر هدف ({block.targetMinutes.toLocaleString('fa-IR')})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActualMinutesInput(Math.max(5, block.targetMinutes - 15))
-                                }
-                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                              >
-                                ۱۵- دقیقه
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActualMinutesInput(block.targetMinutes + 15)}
-                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                              >
-                                ۱۵+ دقیقه
-                              </button>
                             </div>
                           </div>
 
                           <div>
                             <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                              ۲. امتیاز تمرکز (۱ تا ۵)
+                              ۲. میزان تمرکز (۱ تا ۵)
                             </label>
                             <div className="mt-2 grid grid-cols-5 gap-1.5">
                               {[1, 2, 3, 4, 5].map((score) => (
@@ -879,7 +997,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                               ))}
                             </div>
                             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                              سطح انتخاب‌شده: {FOCUS_LABELS[focusScoreInput]}
+                              سطح تمرکز: {FOCUS_LABELS[focusScoreInput]}
                             </p>
                           </div>
 
@@ -893,30 +1011,30 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => submitDoneThrow(block)}
+                              onClick={() => submitSuccessThrow(block)}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-700"
                             >
                               <ArrowRight className="h-3.5 w-3.5" />
-                              ثبت و پرتاب به راست (سبز)
+                              ثبت موفقیت و پرتاب به راست
                             </button>
                           </div>
                         </div>
                       </div>
                     )}
 
-                    {/* INLINE FORM FOR LEFT OPTION (MISSED: Optional Reason) */}
+                    {/* INLINE FORM FOR LEFT OPTION: عدم تحقق برنامه (Constructive & Optional Reason) */}
                     {isMissedFormOpen && (
                       <div
                         dir="rtl"
-                        className="border-t border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/50 dark:bg-rose-950/20"
+                        className="border-t border-rose-200/80 bg-rose-50/40 p-4 dark:border-rose-900/40 dark:bg-rose-950/20"
                       >
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                              علت انجام نشدن (اختیاری)
+                              ثبت دلیل عدم تحقق در این بازه (اختیاری)
                             </span>
                             <span className="text-xs text-slate-500 dark:text-slate-400">
-                              می‌توانید بدون دلیل رد کنید
+                              صرفاً برای مرور و بهبود برنامه‌ریزی
                             </span>
                           </div>
 
@@ -944,7 +1062,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             type="text"
                             value={missTextInput}
                             onChange={(e) => setMissTextInput(e.target.value)}
-                            placeholder="توضیح کوتاه اختیاری..."
+                            placeholder="توضیح کوتاه اختیاری (یا بدون توضیح ثبت کنید)..."
                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-rose-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                           />
 
@@ -958,13 +1076,13 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => submitMissedThrow(block)}
+                              onClick={() => submitUnfulfilledThrow(block)}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-rose-700"
                             >
                               <ArrowLeft className="h-3.5 w-3.5" />
                               {missTagInput || missTextInput.trim()
-                                ? 'ثبت علت و پرتاب به چپ (قرمز)'
-                                : 'رد کردن به چپ (قرمز)'}
+                                ? 'ثبت و انتقال به چپ'
+                                : 'انتقال به چپ بدون توضیح'}
                             </button>
                           </div>
                         </div>
@@ -977,7 +1095,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           )}
         </section>
 
-        {/* PHYSICAL RIGHT COLUMN: DONE (GREEN) */}
+        {/* PHYSICAL RIGHT COLUMN: موفقیت (سبز) */}
         <section
           dir="rtl"
           className="order-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 lg:order-3 lg:col-span-3 dark:border-emerald-900/50 dark:bg-emerald-950/15"
@@ -985,7 +1103,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="flex items-center justify-between border-b border-emerald-200/70 pb-3 dark:border-emerald-900/40">
             <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
               <ArrowRight className="h-4 w-4" />
-              <h2 className="text-sm font-bold">پرتاب به راست · انجام‌شده</h2>
+              <h2 className="text-sm font-bold">مسیر راست · موفقیت</h2>
             </div>
             <span className="text-xs font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
               {doneBlocks.length.toLocaleString('fa-IR')}
@@ -995,7 +1113,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           <div className="mt-3 space-y-2.5">
             {doneBlocks.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                هنوز کارتی به سمت راست پرتاب نشده است.
+                هنوز کارتی در مسیر موفقیت ثبت نشده است.
               </p>
             ) : (
               <AnimatePresence initial={false}>
@@ -1035,7 +1153,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     </div>
                     <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
                       <span className="font-medium text-slate-700 dark:text-slate-300">
-                        زمان واقعی: {(block.actualMinutes ?? 0).toLocaleString('fa-IR')} دقیقه
+                        مدت اجرا: {(block.actualMinutes ?? 0).toLocaleString('fa-IR')} دقیقه
                         {!block.isUnplanned &&
                           ` (هدف ${block.targetMinutes.toLocaleString('fa-IR')})`}
                       </span>
@@ -1043,14 +1161,21 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         تمرکز {(block.focusScore ?? 0).toLocaleString('fa-IR')}/۵
                       </span>
                     </div>
-                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2 dark:border-slate-800">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchBlockToEdit(block, 'done')}
+                        className="text-xs font-medium text-slate-600 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-400"
+                      >
+                        ویرایش زمان/تمرکز
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleUndoBlock(block)}
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        بازگردانی به صف
+                        بازگردانی
                       </button>
                     </div>
                   </motion.div>
