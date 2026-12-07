@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -9,6 +10,7 @@ import {
   Clock,
   Edit3,
   Plus,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -45,41 +47,187 @@ interface TimeRangeSelectProps {
 }
 
 const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChange }) => {
+  const [isKeyboardMode, setIsKeyboardMode] = useState(false);
+  const [textInput, setTextInput] = useState(value || '08:00');
+
+  useEffect(() => {
+    setTextInput(value || '08:00');
+  }, [value]);
+
+  const handleTextBlur = () => {
+    if (/^\d{1,2}:\d{2}$/.test(textInput)) {
+      const [h, m] = textInput.split(':').map(Number);
+      if (h >= 1 && h <= 24 && m >= 0 && m < 60) {
+        onChange(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+      }
+    }
+  };
+
   const [hh, mm] = (value || '08:00').split(':');
-  const safeH = HOURS_1_TO_24.includes(hh) ? hh : hh === '00' ? '01' : hh === '25' ? '24' : '08';
-  const safeM = mm && mm.length === 2 ? mm : '00';
+  const safeH = HOURS_1_TO_24.includes(hh) ? hh : '08';
+  const safeM = MINUTES_STEP.includes(mm) ? mm : '00';
 
   return (
     <div>
-      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-        {label}
-      </label>
-      <div dir="ltr" className="mt-1 flex items-center gap-1">
-        <select
-          value={safeH}
-          onChange={(e) => onChange(`${e.target.value}:${safeM}`)}
-          aria-label={`${label} - ساعت`}
-          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+          {label}
+        </label>
+        <button
+          type="button"
+          onClick={() => setIsKeyboardMode(!isKeyboardMode)}
+          className="text-[10px] font-medium text-[var(--app-accent)] hover:underline"
         >
-          {HOURS_1_TO_24.map((h) => (
-            <option key={h} value={h}>
-              {h}
-            </option>
-          ))}
-        </select>
-        <span className="font-bold text-slate-400">:</span>
-        <select
-          value={MINUTES_STEP.includes(safeM) ? safeM : '00'}
-          onChange={(e) => onChange(`${safeH}:${e.target.value}`)}
-          aria-label={`${label} - دقیقه`}
-          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
-        >
-          {MINUTES_STEP.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
+          {isKeyboardMode ? 'انتخاب از لیست' : 'ورود با کیبورد'}
+        </button>
+      </div>
+
+      {isKeyboardMode ? (
+        <input
+          type="text"
+          value={textInput}
+          onChange={(e) => setTextInput(e.target.value)}
+          onBlur={handleTextBlur}
+          placeholder="مثلاً 08:30"
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+        />
+      ) : (
+        <div dir="ltr" className="mt-1 flex items-center gap-1">
+          <select
+            value={safeH}
+            onChange={(e) => onChange(`${e.target.value}:${safeM}`)}
+            aria-label={`${label} - ساعت`}
+            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+          >
+            {HOURS_1_TO_24.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+          <span className="font-bold text-slate-400">:</span>
+          <select
+            value={safeM}
+            onChange={(e) => onChange(`${safeH}:${e.target.value}`)}
+            aria-label={`${label} - دقیقه`}
+            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+          >
+            {MINUTES_STEP.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface Circular24HourTimelineProps {
+  dayBlocks: DailyBlock[];
+  onSelectHour: (hhmm: string) => void;
+  dayName: string;
+  jalaliShort: string;
+}
+
+const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = ({
+  dayBlocks,
+  onSelectHour,
+  dayName,
+  jalaliShort,
+}) => {
+  const hours = Array.from({ length: 24 }, (_, i) => i + 1);
+
+  const getHourBlockState = (h: number) => {
+    const matched = dayBlocks.filter((b) => {
+      const startH = Math.floor(timeToMinutes(b.startTime) / 60);
+      const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
+      return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+    });
+    if (matched.length === 0) return 'empty';
+    if (matched.every((b) => b.state === 'done')) return 'done';
+    if (matched.some((b) => b.state === 'missed')) return 'missed';
+    return 'pending';
+  };
+
+  const totalTargetMins = dayBlocks.reduce((s, b) => s + b.targetMinutes, 0);
+  const totalAchievedMins = dayBlocks
+    .filter((b) => b.state === 'done')
+    .reduce((s, b) => s + (b.actualMinutes ?? b.targetMinutes), 0);
+  const resolvedCount = dayBlocks.filter((b) => b.state !== 'pending').length;
+  const doneCount = dayBlocks.filter((b) => b.state === 'done').length;
+  const completionRatio = resolvedCount > 0 ? Math.round((doneCount / resolvedCount) * 100) : 0;
+
+  return (
+    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]">
+      <div className="flex flex-col justify-between gap-3 border-b border-[#E2E8F0] pb-3 sm:flex-row sm:items-center dark:border-[#334155]">
+        <div className="flex items-center gap-2">
+          <Clock className="h-5 w-5 text-[var(--app-accent)]" />
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              دایره یک‌نگاه و گزارش ساعت — {dayName} ({jalaliShort})
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              کلیک روی هر ساعت برای تنظیم شروع در فرم · تفکیک ساعت‌های خالی و پر شده
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 text-xs tabular-nums">
+          <div className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 dark:bg-[#0F172A]">
+            <span className="text-slate-500 dark:text-slate-400">هدف: </span>
+            <strong className="text-slate-900 dark:text-white">{formatMinutesToPersian(totalTargetMins)}</strong>
+          </div>
+          <div className="rounded-lg bg-emerald-50 px-3 py-1.5 dark:bg-emerald-950/40">
+            <span className="text-emerald-700 dark:text-emerald-300">تحقق‌یافته: </span>
+            <strong className="text-emerald-700 dark:text-emerald-300">{formatMinutesToPersian(totalAchievedMins)}</strong>
+          </div>
+          <div className="rounded-lg bg-[color-mix(in_srgb,var(--app-accent)_12%,transparent)] px-3 py-1.5">
+            <span className="text-[var(--app-accent)]">نرخ تحقق: </span>
+            <strong className="text-[var(--app-accent)]">{completionRatio.toLocaleString('fa-IR')}٪</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-12">
+        {hours.map((h) => {
+          const hhStr = String(h).padStart(2, '0');
+          const state = getHourBlockState(h);
+          const matched = dayBlocks.filter((b) => {
+            const startH = Math.floor(timeToMinutes(b.startTime) / 60);
+            const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
+            return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+          });
+
+          let bgClass = 'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-300';
+          if (state === 'done') {
+            bgClass = 'border-emerald-500 bg-emerald-100 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200';
+          } else if (state === 'missed') {
+            bgClass = 'border-rose-400 bg-rose-100 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200';
+          } else if (state === 'pending') {
+            bgClass = 'border-[var(--app-accent)] bg-[color-mix(in_srgb,var(--app-accent)_14%,transparent)] text-slate-900 dark:text-white';
+          }
+
+          return (
+            <button
+              key={h}
+              type="button"
+              onClick={() => onSelectHour(`${hhStr}:00`)}
+              className={`group relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all tabular-nums ${bgClass}`}
+              title={
+                matched.length > 0
+                  ? `${hhStr}:00 — ${matched.map((b) => `${b.title} (${b.state})`).join('، ')}`
+                  : `${hhStr}:00 (خالی - کلیک برای شروع)`
+              }
+            >
+              <span className="text-xs font-extrabold">{hhStr}</span>
+              <span className="mt-0.5 text-[9px] opacity-80">
+                {state === 'done' ? 'موفق' : state === 'missed' ? 'ناموفق' : state === 'pending' ? 'در صف' : 'خالی'}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -97,6 +245,8 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   const [weekRefDate, setWeekRefDate] = useState<string>(todayISO);
   const weekDays = useMemo(() => getPersianWeekDays(weekRefDate), [weekRefDate]);
 
+  const [activeTimelineISO, setActiveTimelineISO] = useState<string>(todayISO);
+
   // Quick Entry Form State — all 7 weekdays active by default
   const [editingBlock, setEditingBlock] = useState<DailyBlock | null>(null);
   const [title, setTitle] = useState('');
@@ -108,6 +258,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   const [endTime, setEndTime] = useState('08:00');
   const [targetMinutes, setTargetMinutes] = useState(60);
   const [deliverableNote, setDeliverableNote] = useState('');
+  const [isDistinctive, setIsDistinctive] = useState(false);
   const [justAddedNotice, setJustAddedNotice] = useState<string | null>(null);
 
   const domainMap = useMemo(
@@ -152,12 +303,14 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     const nextRef = addDaysISO(getPersianWeekStartISO(weekRefDate), deltaWeeks * 7);
     setWeekRefDate(nextRef);
     const nextDays = getPersianWeekDays(nextRef);
+    setActiveTimelineISO(nextDays[0].iso);
     if (!editingBlock) {
       setSelectedDates(nextDays.map((d) => d.iso));
     }
   };
 
   const toggleDaySelection = (iso: string) => {
+    setActiveTimelineISO(iso);
     if (editingBlock) {
       setSelectedDates([iso]);
       return;
@@ -198,6 +351,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   };
 
   const handlePrefillForDay = (iso: string) => {
+    setActiveTimelineISO(iso);
     setEditingBlock(null);
     setSelectedDates([iso]);
     const existing = weekBlocksByDate.get(iso) ?? [];
@@ -210,21 +364,28 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     }
   };
 
+  const handleTimelineHourClick = (hhmm: string) => {
+    handleStartTimeChange(hhmm);
+  };
+
   const handleEditExisting = (block: DailyBlock) => {
     setEditingBlock(block);
     setTitle(block.title);
     setDomainId(block.domainId);
     setSelectedDates([block.date]);
+    setActiveTimelineISO(block.date);
     setStartTime(block.startTime || '08:00');
     setEndTime(block.endTime || '09:00');
     setTargetMinutes(block.targetMinutes);
     setDeliverableNote(block.deliverableNote ?? '');
+    setIsDistinctive(Boolean(block.isDistinctive));
   };
 
   const handleCancelEdit = () => {
     setEditingBlock(null);
     setTitle('');
     setDeliverableNote('');
+    setIsDistinctive(false);
     setSelectedDates(weekDays.map((d) => d.iso));
   };
 
@@ -243,10 +404,12 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
         endTime,
         targetMinutes: duration,
         deliverableNote: deliverableNote.trim() || undefined,
+        isDistinctive,
       });
       setEditingBlock(null);
       setTitle('');
       setDeliverableNote('');
+      setIsDistinctive(false);
       setJustAddedNotice('تغییرات برنامه با موفقیت ذخیره شد.');
     } else {
       const datesToCreate = selectedDates.length > 0 ? selectedDates : [weekStart];
@@ -260,17 +423,18 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
         targetMinutes: duration,
         isUnplanned: false,
         deliverableNote: deliverableNote.trim() || undefined,
+        isDistinctive,
         state: 'pending',
       }));
       onSaveBlocksBatch(created);
 
-      // Auto-default next time slot based on previous endTime and duration!
       const nextSlot = getNextDefaultTimeSlot(endTime, duration);
       setStartTime(nextSlot.startTime);
       setEndTime(nextSlot.endTime);
       setTargetMinutes(nextSlot.duration);
       setTitle('');
       setDeliverableNote('');
+      setIsDistinctive(false);
       setJustAddedNotice(
         `«${created[0].title}» ثبت شد · ساعت بعدی روی ${nextSlot.startTime} تا ${nextSlot.endTime} آماده است.`
       );
@@ -283,19 +447,35 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     const currStart = timeToMinutes(curr.startTime);
     const currEnd = timeToMinutes(curr.endTime);
     return list.some((other, j) => {
-      if (iIsEqual(idx, j)) return false;
+      if (idx === j) return false;
       const oStart = timeToMinutes(other.startTime);
       const oEnd = timeToMinutes(other.endTime);
       return currStart < oEnd && currEnd > oStart;
     });
   };
 
-  function iIsEqual(a: number, b: number) {
-    return a === b;
-  }
+  const activeDayInfo = weekDays.find((d) => d.iso === activeTimelineISO) ?? weekDays[0];
+  const activeDayBlocks = weekBlocksByDate.get(activeTimelineISO) ?? [];
+
+  // Check if tomorrow has distinctive items (Night Before Reminder)
+  const tomorrowISO = addDaysISO(todayISO, 1);
+  const tomorrowDistinctiveBlocks = blocks.filter((b) => b.date === tomorrowISO && b.isDistinctive);
 
   return (
     <div className="space-y-6">
+      {/* Night Before Reminder Banner */}
+      {tomorrowDistinctiveBlocks.length > 0 && (
+        <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs font-semibold text-amber-900 shadow-sm dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <Bell className="h-5 w-5 shrink-0 text-amber-600 animate-pulse" />
+          <div>
+            <span>یادآور شب قبل: فردا ({formatJalaliShort(tomorrowISO)}) برنامه‌های متمایز زیر در انتظار شماست:</span>
+            <span className="mr-1.5 font-bold">
+              {tomorrowDistinctiveBlocks.map((b) => b.title).join('، ')}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Page Header + Week Navigator */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
@@ -307,20 +487,20 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
               />
             </span>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              برنامه (هفتگی، تاریخ‌دار و بازه ۱ تا ۲۴)
+              برنامه هفتگی هم‌زمان (شنبه تا جمعه)
             </h1>
           </div>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            برنامه‌های هفته را با تاریخ دقیق و در بازه ساعت ۱ تا ۲۴ ثبت کنید؛ کارت‌های بخش «پایش برنامه» مستقیم از همین جدول ساخته می‌شوند.
+            برنامه‌های هر ۷ روز هفته در یک نمای یکپارچه کنار هم قرار دارند؛ کلیک روی هر روز دایره یک‌نگاه آن را نمایش می‌دهد.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white p-1 dark:border-[#334155] dark:bg-[#1E293B]">
             <button
               type="button"
               onClick={() => handleWeekChange(-1)}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               aria-label="هفته قبل"
             >
               <ChevronRight className="h-4 w-4" />
@@ -331,7 +511,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
             <button
               type="button"
               onClick={() => handleWeekChange(1)}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#1A2436]"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               aria-label="هفته بعد"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -342,11 +522,12 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
             type="button"
             onClick={() => {
               setWeekRefDate(todayISO);
+              setActiveTimelineISO(todayISO);
               if (!editingBlock) {
                 setSelectedDates(getPersianWeekDays(todayISO).map((d) => d.iso));
               }
             }}
-            className="rounded-full border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200 dark:hover:bg-[#1A2436]"
+            className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200"
           >
             هفته جاری
           </button>
@@ -356,7 +537,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
       {/* Fast 1..24h Schedule Entry Form (Always Accessible) */}
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]"
+        className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] dark:border-[#334155] dark:bg-[#1E293B]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3 dark:border-[#334155]">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -451,7 +632,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
               <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 {editingBlock
                   ? 'تاریخ برنامه در این هفته'
-                  : 'روزهای هفته (همه روزها به‌صورت پیش‌فرض فعال‌اند؛ روزهای غیرمرتبط را لغو انتخاب کنید)'}
+                  : 'روزهای هفته (همه روزها به‌صورت پیش‌فرض فعال‌اند)'}
               </span>
               {!editingBlock && (
                 <div className="flex items-center gap-2 text-xs">
@@ -489,7 +670,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                     className={`relative rounded-xl border px-2.5 py-2.5 text-center transition-all ${
                       isSelected
                         ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:text-white'
-                        : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-300'
+                        : 'border-[#E2E8F0] bg-[#F1F5F9]/70 text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#1A2436]/40 dark:text-slate-300'
                     }`}
                   >
                     <div className="flex items-center justify-center gap-1 text-xs font-bold">
@@ -522,17 +703,31 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
           </div>
 
           <div className="flex flex-col justify-between gap-2 md:col-span-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                خروجی یا نکته کوتاه (اختیاری)
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  خروجی یا نکته کوتاه (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  value={deliverableNote}
+                  onChange={(e) => setDeliverableNote(e.target.value)}
+                  placeholder="مثلاً: مرور فصل اول و حل ۵ تست"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={isDistinctive}
+                  onChange={(e) => setIsDistinctive(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[var(--app-accent)] focus:ring-[var(--app-accent)] dark:border-[#334155]"
+                />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  علامت‌گذاری به عنوان کار متمایز/ویژه (با یادآور شب قبل)
+                </span>
               </label>
-              <input
-                type="text"
-                value={deliverableNote}
-                onChange={(e) => setDeliverableNote(e.target.value)}
-                placeholder="مثلاً: مرور فصل اول و حل ۵ تست"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
-              />
             </div>
 
             <button
@@ -548,113 +743,129 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
         </div>
       </form>
 
-      {/* Dated Weekly Schedule Grid (7 Days Saturday -> Friday) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {/* 24-Hour Circular Timeline for Active Day */}
+      {activeDayInfo && (
+        <Circular24HourTimeline
+          dayBlocks={activeDayBlocks}
+          onSelectHour={handleTimelineHourClick}
+          dayName={activeDayInfo.weekdayName}
+          jalaliShort={activeDayInfo.jalaliShort}
+        />
+      )}
+
+      {/* Dated Weekly Schedule Side-by-Side Grid (7 Days Saturday -> Friday) */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {weekDays.map((day) => {
           const dayList = weekBlocksByDate.get(day.iso) ?? [];
           const dayTotalMins = dayList.reduce((s, b) => s + b.targetMinutes, 0);
           const isToday = day.iso === todayISO;
+          const isActive = activeTimelineISO === day.iso;
 
           return (
             <section
               key={day.iso}
-              className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white dark:bg-[#1E293B] ${
-                isToday
+              onClick={() => setActiveTimelineISO(day.iso)}
+              className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white cursor-pointer transition-all dark:bg-[#1E293B] ${
+                isActive
+                  ? 'border-[var(--app-accent)] ring-1 ring-[var(--app-accent)] shadow-md'
+                  : isToday
                   ? 'border-[var(--app-active-icon-color)]'
                   : 'border-[#E2E8F0] dark:border-[#334155]'
               }`}
             >
               <div>
-                <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 dark:border-[#334155]">
+                <div className="flex items-center justify-between border-b border-[#E2E8F0] px-3 py-2.5 dark:border-[#334155]">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
                         {day.weekdayName}
                       </h3>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
                         {day.jalaliShort}
                       </span>
-                      {isToday && (
-                        <span className="text-xs font-bold text-[var(--app-accent)]">
-                          · امروز
-                        </span>
-                      )}
                     </div>
-                    <span className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                      {dayList.length.toLocaleString('fa-IR')} برنامه ·{' '}
-                      {formatMinutesToPersian(dayTotalMins)}
+                    <span className="text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                      {dayList.length.toLocaleString('fa-IR')} کاره · {formatMinutesToPersian(dayTotalMins)}
                     </span>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => handlePrefillForDay(day.iso)}
-                    className="rounded-md border border-[#E2E8F0] bg-[#F1F5F9] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200"
-                    title="تنظیم ساعت بعدی برای این روز"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePrefillForDay(day.iso);
+                    }}
+                    className="rounded border border-[#E2E8F0] bg-[#F1F5F9] px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200"
+                    title="انتخاب این روز برای ثبت برنامه"
                   >
-                    + انتخاب روز
+                    +
                   </button>
                 </div>
 
                 {dayList.length === 0 ? (
-                  <p className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
-                    برنامه‌ای برای این تاریخ نوشته نشده است.
+                  <p className="px-3 py-6 text-center text-[11px] text-slate-400 dark:text-slate-500">
+                    بدون برنامه
                   </p>
                 ) : (
                   <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
                     {dayList.map((block, idx) => {
                       const overlap = hasOverlap(dayList, idx);
                       return (
-                        <div key={block.id} className="density-row px-4">
-                          <div className="flex items-start justify-between gap-2">
+                        <div key={block.id} className="p-2.5">
+                          <div className="flex items-start justify-between gap-1">
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
                                 {overlap && (
-                                  <span title="تداخل زمانی با برنامه دیگر در این روز">
-                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                  <span title="تداخل زمانی">
+                                    <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
                                   </span>
                                 )}
-                                <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                                <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                                   {block.title}
                                 </span>
                               </div>
 
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                                <span className="inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums dark:text-slate-300">
-                                  <Clock className="h-3 w-3" />
-                                  {block.startTime} تا {block.endTime}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="tabular-nums">
-                                  {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
-                                </span>
+                              <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                                <Clock className="h-2.5 w-2.5" />
+                                <span>{block.startTime} تا {block.endTime}</span>
                               </div>
 
+                              {block.isDistinctive && (
+                                <div className="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                                  <span>کار متمایز امروز</span>
+                                </div>
+                              )}
+
                               {block.deliverableNote && (
-                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                  خروجی: {block.deliverableNote}
+                                <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                  {block.deliverableNote}
                                 </p>
                               )}
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-0.5">
                               <button
                                 type="button"
-                                onClick={() => handleEditExisting(block)}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleEditExisting(block);
+                                }}
+                                className="rounded p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white"
                                 aria-label="ویرایش"
                               >
-                                <Edit3 className="h-3.5 w-3.5" />
+                                <Edit3 className="h-3 w-3" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteBlock(block.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteBlock(block.id);
+                                }}
+                                className="rounded p-1 text-slate-400 hover:text-rose-600"
                                 aria-label="حذف"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Trash2 className="h-3 w-3" />
                               </button>
                             </div>
                           </div>
@@ -665,18 +876,20 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-between border-t border-[#E2E8F0] bg-[#F1F5F9]/60 px-4 py-2.5 text-xs dark:border-[#334155] dark:bg-[#1A2436]">
+              <div className="flex items-center justify-between border-t border-[#E2E8F0] bg-[#F1F5F9]/60 px-3 py-2 text-[11px] dark:border-[#334155] dark:bg-[#1A2436]">
                 <span className="text-slate-500 tabular-nums dark:text-slate-400">
-                  وضعیت پایش: {dayList.filter((b) => b.state === 'done').length.toLocaleString('fa-IR')} موفق ·{' '}
-                  {dayList.filter((b) => b.state === 'pending').length.toLocaleString('fa-IR')} در صف
+                  {dayList.filter((b) => b.state === 'done').length.toLocaleString('fa-IR')} موفق
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenMonitorForDate(day.iso)}
-                  className="inline-flex items-center gap-1 font-semibold text-[var(--app-accent)] hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenMonitorForDate(day.iso);
+                  }}
+                  className="inline-flex items-center gap-0.5 font-semibold text-[var(--app-accent)] hover:underline"
                 >
-                  پایش این روز
-                  <ArrowLeft className="h-3 w-3" />
+                  پایش
+                  <ArrowLeft className="h-2.5 w-2.5" />
                 </button>
               </div>
             </section>

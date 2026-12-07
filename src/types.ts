@@ -81,6 +81,7 @@ export interface DailyBlock {
   missReasonTag?: string;
   missReasonText?: string;
   resolvedAt?: string;
+  isDistinctive?: boolean;
 }
 
 export interface IncomeEntry {
