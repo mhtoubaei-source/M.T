@@ -6,10 +6,12 @@ import {
   Clock,
   FileSpreadsheet,
   Wallet,
+  X,
 } from 'lucide-react';
 import { HeatmapCalendarView } from './HeatmapCalendarView';
 import {
   AppDatabase,
+  DailyBlock,
   DURATION_PRESETS,
   ReportTimeframe,
 } from '../types';
@@ -22,6 +24,7 @@ import {
   getPersianWeekStartISO,
   getTodayISO,
   isDateInRange,
+  timeToMinutes,
 } from '../utils/dateUtils';
 import {
   exportBlocksCSV,
@@ -335,6 +338,78 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
             ۰۱. جزئیات عملکرد برنامه‌ها، زمان و کیفیت تمرکز
           </h2>
+        </div>
+
+        {/* Daily Circular Monitoring Timeline (1 to 24) with Soft Non-Blaming Colors */}
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#334155] dark:bg-[#1E293B]">
+          <div className="flex flex-col justify-between gap-3 border-b border-[#E2E8F0] pb-3 sm:flex-row sm:items-center dark:border-[#334155]">
+            <div className="flex items-center gap-2">
+              <Clock className="h-5 w-5 text-[var(--app-accent)]" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  دایره پایش و تحلیل ساعتی روزانه (بازه ۱ تا ۲۴)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  تشخیص ساعت‌های خالی و وضعیت اجرا با تناژ ملایم و چشم‌نواز
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-emerald-200 border border-emerald-400" />
+                <span className="text-slate-600 dark:text-slate-300">موفق (تمرکز ۳+)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-amber-200 border border-amber-400" />
+                <span className="text-slate-600 dark:text-slate-300">تمرکز زیر ۳</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-rose-200 border border-rose-400" />
+                <span className="text-slate-600 dark:text-slate-300">عدم انجام</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-slate-100 border border-slate-300 dark:bg-slate-800" />
+                <span className="text-slate-600 dark:text-slate-300">ساعت خالی</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-12">
+            {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => {
+              const hhStr = String(h).padStart(2, '0');
+              const matched = rangeBlocks.filter((b) => {
+                if (b.date !== referenceDate) return false;
+                const startH = Math.floor(timeToMinutes(b.startTime) / 60);
+                const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
+                return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+              });
+
+              let colorClass = 'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
+              if (matched.length > 0) {
+                if (matched.some((b) => b.state === 'missed')) {
+                  colorClass = 'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
+                } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
+                  colorClass = 'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
+                } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
+                  colorClass = 'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
+                }
+              }
+
+              return (
+                <div
+                  key={h}
+                  className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center tabular-nums ${colorClass}`}
+                  title={`${hhStr}:00 — ${matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')}`}
+                >
+                  <span className="text-xs font-bold">{hhStr}</span>
+                  <span className="mt-0.5 text-[10px] opacity-80">
+                    {matched.length === 0 ? 'خالی' : `${matched.length.toLocaleString('fa-IR')} کاره`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* 4 Summary Metrics */}
