@@ -89,7 +89,6 @@ export function createSampleDatabase(): AppDatabase {
       },
     ],
     blocks: [
-      // Today's interactive pending floating cards (ready to throw left/right!)
       {
         id: 'blk_today_1',
         date: today,
@@ -138,7 +137,6 @@ export function createSampleDatabase(): AppDatabase {
         linkedTaskId: 'tsk_1',
         state: 'pending',
       },
-      // Already thrown today (so Overview & Reports immediately show live today data)
       {
         id: 'blk_today_done_1',
         date: today,
@@ -167,7 +165,6 @@ export function createSampleDatabase(): AppDatabase {
         missReasonText: 'تماس ضروری مشتری باعث تغییر برنامه ظهر شد',
         resolvedAt: `${today}T13:50:00`,
       },
-      // Historical blocks in this week / month
       {
         id: 'blk_hist_1',
         date: yesterday,

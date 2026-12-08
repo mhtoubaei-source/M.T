@@ -331,6 +331,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
         </div>
       </div>
 
+
+
       {/* SECTION 1: TIME & PERFORMANCE DETAILS */}
       <section className="space-y-5">
         <div className="flex items-center gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">

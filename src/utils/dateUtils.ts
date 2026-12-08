@@ -74,7 +74,6 @@ export function getJalaliParts(isoDate: string): JalaliParts {
 
 export function getPersianWeekdayIndex(isoDate: string): number {
   const d = parseISODateLocal(isoDate);
-  // Saturday = 0, Sunday = 1, ..., Friday = 6
   return (d.getDay() + 1) % 7;
 }
 
@@ -139,20 +138,17 @@ export interface JalaliCalendarDay {
   jalaliYear: number;
   jalaliMonth: number;
   jalaliDay: number;
-  weekdayIndex: number; // 0 (Sat) .. 6 (Fri)
+  weekdayIndex: number;
 }
 
 export function getJalaliMonthDays(
   targetYear: number,
   targetMonth: number
 ): JalaliCalendarDay[] {
-  // Find approximate Gregorian date then scan forward/backward to gather exact Jalali month days
-  // Roughly Jalali year Y month M starts around Gregorian year Y+621
   const approxGregYear = targetYear + 621 + (targetMonth >= 10 ? 1 : 0);
   const approxGregMonth = ((targetMonth + 2) % 12) + 1;
   let cursorISO = `${approxGregYear}-${String(approxGregMonth).padStart(2, '0')}-15`;
 
-  // Walk until we hit the target year/month
   for (let i = 0; i < 420; i++) {
     const jp = getJalaliParts(cursorISO);
     if (jp.year === targetYear && jp.month === targetMonth) break;
@@ -161,7 +157,6 @@ export function getJalaliMonthDays(
     cursorISO = addDaysISO(cursorISO, curVal < targetVal ? 15 : -15);
   }
 
-  // Rewind to day 1 of targetMonth
   while (getJalaliParts(cursorISO).day > 1) {
     cursorISO = addDaysISO(cursorISO, -1);
     const jp = getJalaliParts(cursorISO);
@@ -286,7 +281,6 @@ export function getNextDefaultTimeSlot(
   const rawStart = timeToMinutes(lastEndTime);
   const safeDuration = Math.max(10, Math.min(360, lastDurationMinutes || 60));
 
-  // If the previous block already reached or passed 24:00, wrap cleanly back to 01:00 so it never exceeds 24
   if (rawStart >= 24 * 60) {
     const wrappedEnd = Math.min(24 * 60, 60 + safeDuration);
     return {
