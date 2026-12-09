@@ -1,3 +1,4 @@
+import { sanitizeDatabase } from '../storage/db';
 import { AppDatabase } from '../types';
 import { formatJalaliDate, getTodayISO } from './dateUtils';
 
@@ -13,7 +14,10 @@ function triggerDownload(blob: Blob, filename: string): void {
 }
 
 function escapeCsvCell(value: string | number | boolean | undefined | null): string {
-  const str = String(value ?? '');
+  let str = String(value ?? '');
+  if (typeof value === 'string' && /^[=+\t\r@]/.test(str)) {
+    str = `'${str}`;
+  }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -139,19 +143,12 @@ export function exportTasksCSV(db: AppDatabase): void {
 
 export function parseImportedDatabase(rawText: string): AppDatabase | null {
   try {
-    const parsed = JSON.parse(rawText) as Partial<AppDatabase>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.blocks)) return null;
-    return {
-      version: parsed.version ?? 1,
-      hasSampleData: Boolean(parsed.hasSampleData),
-      domains: Array.isArray(parsed.domains) && parsed.domains.length > 0 ? parsed.domains : [],
-      tasks: parsed.tasks,
-      blocks: parsed.blocks,
-      incomes: Array.isArray(parsed.incomes) ? parsed.incomes : [],
-      fixedCommitments: Array.isArray(parsed.fixedCommitments) ? parsed.fixedCommitments : [],
-      variableExpenses: Array.isArray(parsed.variableExpenses) ? parsed.variableExpenses : [],
-    };
+    if (!rawText || rawText.length > 10 * 1024 * 1024) return null;
+    const parsed = JSON.parse(rawText) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const candidate = parsed as Partial<AppDatabase>;
+    if (!Array.isArray(candidate.tasks) || !Array.isArray(candidate.blocks)) return null;
+    return sanitizeDatabase(parsed, { preserveEmptyDomains: true });
   } catch {
     return null;
   }

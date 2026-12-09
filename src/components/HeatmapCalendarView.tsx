@@ -40,7 +40,7 @@ interface DayStats {
   expenseTotal: number;
 }
 
-export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
+export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = React.memo(({
   db,
   onOpenMonitorForDate,
   embedded = false,
@@ -128,80 +128,93 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
     return maxVal || 1000000;
   }, [monthDays, statsByDate]);
 
-  const getCellIntensityClass = (iso: string): string => {
-    const st = statsByDate.get(iso);
-    if (!st) {
-      return 'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400';
+  const cellIntensityByIso = useMemo(() => {
+    const result = new Map<string, string>();
+    const defaultClass = 'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400';
+
+    for (const day of monthDays) {
+      const st = statsByDate.get(day.iso);
+      if (!st) {
+        result.set(day.iso, defaultClass);
+        continue;
+      }
+
+      let level = 0;
+      if (metric === 'minutes') {
+        if (st.successMinutes === 0) level = 0;
+        else if (st.successMinutes < 45) level = 1;
+        else if (st.successMinutes < 100) level = 2;
+        else if (st.successMinutes < 180) level = 3;
+        else level = 4;
+
+        result.set(
+          day.iso,
+          [
+            defaultClass,
+            'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300',
+            'bg-emerald-300 text-emerald-950 dark:bg-emerald-800/70 dark:text-emerald-100',
+            'bg-emerald-500 text-white dark:bg-emerald-600 dark:text-white',
+            'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950',
+          ][level]
+        );
+      } else if (metric === 'focus') {
+        if (st.focusCount === 0) level = 0;
+        else if (st.avgFocus < 2.5) level = 1;
+        else if (st.avgFocus < 3.5) level = 2;
+        else if (st.avgFocus < 4.4) level = 3;
+        else level = 4;
+
+        result.set(
+          day.iso,
+          [
+            defaultClass,
+            'bg-blue-100 text-blue-900 dark:bg-blue-950/60 dark:text-blue-300',
+            'bg-blue-300 text-blue-950 dark:bg-blue-800/70 dark:text-blue-100',
+            'bg-blue-500 text-white dark:bg-blue-600 dark:text-white',
+            'bg-blue-700 text-white dark:bg-blue-500 dark:text-slate-950',
+          ][level]
+        );
+      } else if (metric === 'ratio') {
+        const resolved = st.doneCount + st.missedCount;
+        if (resolved === 0) level = 0;
+        else if (st.successRatio < 35) level = 1;
+        else if (st.successRatio < 65) level = 2;
+        else if (st.successRatio < 85) level = 3;
+        else level = 4;
+
+        result.set(
+          day.iso,
+          [
+            defaultClass,
+            'bg-rose-200 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200',
+            'bg-amber-200 text-amber-950 dark:bg-amber-900/50 dark:text-amber-200',
+            'bg-emerald-400 text-slate-950 dark:bg-emerald-600 dark:text-white',
+            'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950',
+          ][level]
+        );
+      } else {
+        if (st.expenseTotal === 0) level = 0;
+        else {
+          const ratio = st.expenseTotal / maxExpenseInMonth;
+          if (ratio < 0.25) level = 1;
+          else if (ratio < 0.5) level = 2;
+          else if (ratio < 0.75) level = 3;
+          else level = 4;
+        }
+        result.set(
+          day.iso,
+          [
+            defaultClass,
+            'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300',
+            'bg-amber-300 text-amber-950 dark:bg-amber-800/70 dark:text-amber-100',
+            'bg-amber-500 text-white dark:bg-amber-600 dark:text-white',
+            'bg-rose-600 text-white dark:bg-rose-500 dark:text-white',
+          ][level]
+        );
+      }
     }
-
-    let level = 0; // 0..4
-    if (metric === 'minutes') {
-      if (st.successMinutes === 0) level = 0;
-      else if (st.successMinutes < 45) level = 1;
-      else if (st.successMinutes < 100) level = 2;
-      else if (st.successMinutes < 180) level = 3;
-      else level = 4;
-
-      return [
-        'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400',
-        'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300',
-        'bg-emerald-300 text-emerald-950 dark:bg-emerald-800/70 dark:text-emerald-100',
-        'bg-emerald-500 text-white dark:bg-emerald-600 dark:text-white',
-        'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950',
-      ][level];
-    }
-
-    if (metric === 'focus') {
-      if (st.focusCount === 0) level = 0;
-      else if (st.avgFocus < 2.5) level = 1;
-      else if (st.avgFocus < 3.5) level = 2;
-      else if (st.avgFocus < 4.4) level = 3;
-      else level = 4;
-
-      return [
-        'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400',
-        'bg-blue-100 text-blue-900 dark:bg-blue-950/60 dark:text-blue-300',
-        'bg-blue-300 text-blue-950 dark:bg-blue-800/70 dark:text-blue-100',
-        'bg-blue-500 text-white dark:bg-blue-600 dark:text-white',
-        'bg-blue-700 text-white dark:bg-blue-500 dark:text-slate-950',
-      ][level];
-    }
-
-    if (metric === 'ratio') {
-      const resolved = st.doneCount + st.missedCount;
-      if (resolved === 0) level = 0;
-      else if (st.successRatio < 35) level = 1;
-      else if (st.successRatio < 65) level = 2;
-      else if (st.successRatio < 85) level = 3;
-      else level = 4;
-
-      return [
-        'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400',
-        'bg-rose-200 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200',
-        'bg-amber-200 text-amber-950 dark:bg-amber-900/50 dark:text-amber-200',
-        'bg-emerald-400 text-slate-950 dark:bg-emerald-600 dark:text-white',
-        'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950',
-      ][level];
-    }
-
-    // Expense metric
-    if (st.expenseTotal === 0) level = 0;
-    else {
-      const ratio = st.expenseTotal / maxExpenseInMonth;
-      if (ratio < 0.25) level = 1;
-      else if (ratio < 0.5) level = 2;
-      else if (ratio < 0.75) level = 3;
-      else level = 4;
-    }
-
-    return [
-      'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400',
-      'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300',
-      'bg-amber-300 text-amber-950 dark:bg-amber-800/70 dark:text-amber-100',
-      'bg-amber-500 text-white dark:bg-amber-600 dark:text-white',
-      'bg-rose-600 text-white dark:bg-rose-500 dark:text-white',
-    ][level];
-  };
+    return result;
+  }, [monthDays, statsByDate, metric, maxExpenseInMonth]);
 
   const handleMonthStep = (delta: number) => {
     let m = jalaliMonth + delta;
@@ -354,9 +367,10 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
                   onClick={() => setSelectedDayISO(day.iso)}
                   onMouseEnter={() => setHoveredDayISO(day.iso)}
                   onMouseLeave={() => setHoveredDayISO(null)}
-                  className={`relative flex aspect-square flex-col items-center justify-center rounded-lg text-sm font-bold transition-transform tabular-nums hover:scale-[1.03] ${getCellIntensityClass(
-                    day.iso
-                  )} ${
+                  className={`relative flex aspect-square flex-col items-center justify-center rounded-lg text-sm font-bold transition-transform tabular-nums hover:scale-[1.03] ${
+                    cellIntensityByIso.get(day.iso) ??
+                    'bg-slate-100 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400'
+                  } ${
                     isSelected
                       ? 'ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-[#1E293B]'
                       : ''
@@ -479,4 +493,4 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -86,24 +86,36 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
   const today = getTodayISO();
 
-  const totalIncome = incomes.reduce((s, i) => s + i.amount, 0);
-  const totalFixedPaid = fixedCommitments
-    .filter((f) => f.status === 'paid')
-    .reduce((s, f) => s + f.amount, 0);
-  const totalFixedPending = fixedCommitments
-    .filter((f) => f.status === 'pending')
-    .reduce((s, f) => s + f.amount, 0);
-  const totalVariable = variableExpenses.reduce((s, e) => s + e.amount, 0);
-  const cashBalance = totalIncome - totalFixedPaid - totalVariable;
+  const { totalIncome, totalFixedPaid, totalFixedPending, totalVariable, cashBalance } = useMemo(() => {
+    const inc = incomes.reduce((s, i) => s + i.amount, 0);
+    let fixedPaid = 0;
+    let fixedPending = 0;
+    for (const f of fixedCommitments) {
+      if (f.status === 'paid') fixedPaid += f.amount;
+      else fixedPending += f.amount;
+    }
+    const varTotal = variableExpenses.reduce((s, e) => s + e.amount, 0);
+    return {
+      totalIncome: inc,
+      totalFixedPaid: fixedPaid,
+      totalFixedPending: fixedPending,
+      totalVariable: varTotal,
+      cashBalance: inc - fixedPaid - varTotal,
+    };
+  }, [incomes, fixedCommitments, variableExpenses]);
 
-  const commitmentAlerts = fixedCommitments
-    .map((c) => ({ c, alert: getCommitmentAlertState(c, today) }))
-    .filter(
-      (x) =>
-        x.alert.severity === 'overdue' ||
-        x.alert.severity === 'due_today' ||
-        x.alert.severity === 'due_soon'
-    );
+  const commitmentAlerts = useMemo(
+    () =>
+      fixedCommitments
+        .map((c) => ({ c, alert: getCommitmentAlertState(c, today) }))
+        .filter(
+          (x) =>
+            x.alert.severity === 'overdue' ||
+            x.alert.severity === 'due_today' ||
+            x.alert.severity === 'due_soon'
+        ),
+    [fixedCommitments, today]
+  );
 
   const openNewForm = () => {
     setEditingIncome(null);
@@ -216,21 +228,30 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
     setEditingVar(null);
   };
 
-  const filteredVariable = variableExpenses
-    .filter((e) => {
-      if (necessityFilter !== 'all' && e.necessity !== necessityFilter) return false;
-      if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        return (
-          e.title.toLowerCase().includes(q) ||
-          e.category.toLowerCase().includes(q) ||
-          (e.description ?? '').toLowerCase().includes(q)
-        );
-      }
-      return true;
-    })
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const filteredVariable = useMemo(
+    () =>
+      variableExpenses
+        .filter((e) => {
+          if (necessityFilter !== 'all' && e.necessity !== necessityFilter) return false;
+          if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+          if (searchQuery.trim()) {
+            const q = searchQuery.trim().toLowerCase();
+            return (
+              e.title.toLowerCase().includes(q) ||
+              e.category.toLowerCase().includes(q) ||
+              (e.description ?? '').toLowerCase().includes(q)
+            );
+          }
+          return true;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [variableExpenses, necessityFilter, categoryFilter, searchQuery]
+  );
+
+  const sortedIncomes = useMemo(
+    () => [...incomes].sort((a, b) => b.date.localeCompare(a.date)),
+    [incomes]
+  );
 
   return (
     <div className="space-y-6">
@@ -935,9 +956,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
-                {[...incomes]
-                  .sort((a, b) => b.date.localeCompare(a.date))
-                  .map((inc) => (
+                {sortedIncomes.map((inc) => (
                     <tr key={inc.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1A2436]/60">
                       <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                         {inc.source}

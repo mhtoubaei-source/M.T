@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LayoutModeChoice } from '../types';
 
 export interface DeviceProfile {
@@ -20,8 +20,15 @@ export function useDeviceProfile(layoutPreference: LayoutModeChoice): DeviceProf
   );
 
   useEffect(() => {
-    const handleResize = () => setWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
+    let rafId = 0;
+    const handleResize = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const nextWidth = window.innerWidth;
+        setWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      });
+    };
+    window.addEventListener('resize', handleResize, { passive: true });
 
     const mq =
       typeof window.matchMedia === 'function'
@@ -33,6 +40,7 @@ export function useDeviceProfile(layoutPreference: LayoutModeChoice): DeviceProf
     }
 
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
       if (mq && typeof mq.removeEventListener === 'function') {
         mq.removeEventListener('change', handlePointer);
@@ -40,30 +48,32 @@ export function useDeviceProfile(layoutPreference: LayoutModeChoice): DeviceProf
     };
   }, []);
 
-  const detectedType: 'mobile' | 'tablet' | 'desktop' =
-    width < 768 ? 'mobile' : width < 1024 ? 'tablet' : 'desktop';
+  return useMemo(() => {
+    const detectedType: 'mobile' | 'tablet' | 'desktop' =
+      width < 768 ? 'mobile' : width < 1024 ? 'tablet' : 'desktop';
 
-  const effectiveLayout: 'compact' | 'wide' =
-    layoutPreference === 'compact'
-      ? 'compact'
-      : layoutPreference === 'wide'
-      ? 'wide'
-      : detectedType === 'mobile'
-      ? 'compact'
-      : 'wide';
+    const effectiveLayout: 'compact' | 'wide' =
+      layoutPreference === 'compact'
+        ? 'compact'
+        : layoutPreference === 'wide'
+        ? 'wide'
+        : detectedType === 'mobile'
+        ? 'compact'
+        : 'wide';
 
-  const label =
-    detectedType === 'mobile'
-      ? 'موبایل (لمسی · تک‌ستونه)'
-      : detectedType === 'tablet'
-      ? 'تبلت (میانه)'
-      : 'لپ‌تاپ / دسکتاپ (نمایش گسترده)';
+    const label =
+      detectedType === 'mobile'
+        ? 'موبایل (لمسی · تک‌ستونه)'
+        : detectedType === 'tablet'
+        ? 'تبلت (میانه)'
+        : 'لپ‌تاپ / دسکتاپ (نمایش گسترده)';
 
-  return {
-    width,
-    isTouch,
-    detectedType,
-    effectiveLayout,
-    label,
-  };
+    return {
+      width,
+      isTouch,
+      detectedType,
+      effectiveLayout,
+      label,
+    };
+  }, [width, isTouch, layoutPreference]);
 }

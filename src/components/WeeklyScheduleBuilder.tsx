@@ -131,33 +131,61 @@ interface Circular24HourTimelineProps {
   jalaliShort: string;
 }
 
-const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = ({
+const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo(({
   dayBlocks,
   onSelectHour,
   dayName,
   jalaliShort,
 }) => {
-  const hours = Array.from({ length: 24 }, (_, i) => i + 1);
-
-  const getHourBlockState = (h: number) => {
-    const matched = dayBlocks.filter((b) => {
-      const startH = Math.floor(timeToMinutes(b.startTime) / 60);
-      const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
-      return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+  const { hourSlots, totalTargetMins, totalAchievedMins, completionRatio } = useMemo(() => {
+    const slots = Array.from({ length: 24 }, (_, idx) => {
+      const h = idx + 1;
+      const hhStr = String(h).padStart(2, '0');
+      const matched: DailyBlock[] = [];
+      for (const b of dayBlocks) {
+        const startH = Math.floor(timeToMinutes(b.startTime) / 60);
+        const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
+        if (h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1)) {
+          matched.push(b);
+        }
+      }
+      let state: 'empty' | 'done' | 'missed' | 'pending' = 'empty';
+      if (matched.length > 0) {
+        if (matched.every((b) => b.state === 'done')) state = 'done';
+        else if (matched.some((b) => b.state === 'missed')) state = 'missed';
+        else state = 'pending';
+      }
+      return {
+        h,
+        hhStr,
+        state,
+        titleText:
+          matched.length > 0
+            ? `${hhStr}:00 — ${matched.map((b) => `${b.title} (${b.state})`).join('، ')}`
+            : `${hhStr}:00 (خالی - کلیک برای شروع)`,
+      };
     });
-    if (matched.length === 0) return 'empty';
-    if (matched.every((b) => b.state === 'done')) return 'done';
-    if (matched.some((b) => b.state === 'missed')) return 'missed';
-    return 'pending';
-  };
 
-  const totalTargetMins = dayBlocks.reduce((s, b) => s + b.targetMinutes, 0);
-  const totalAchievedMins = dayBlocks
-    .filter((b) => b.state === 'done')
-    .reduce((s, b) => s + (b.actualMinutes ?? b.targetMinutes), 0);
-  const resolvedCount = dayBlocks.filter((b) => b.state !== 'pending').length;
-  const doneCount = dayBlocks.filter((b) => b.state === 'done').length;
-  const completionRatio = resolvedCount > 0 ? Math.round((doneCount / resolvedCount) * 100) : 0;
+    let targetSum = 0;
+    let achievedSum = 0;
+    let resolved = 0;
+    let done = 0;
+    for (const b of dayBlocks) {
+      targetSum += b.targetMinutes;
+      if (b.state !== 'pending') resolved += 1;
+      if (b.state === 'done') {
+        done += 1;
+        achievedSum += b.actualMinutes ?? b.targetMinutes;
+      }
+    }
+
+    return {
+      hourSlots: slots,
+      totalTargetMins: targetSum,
+      totalAchievedMins: achievedSum,
+      completionRatio: resolved > 0 ? Math.round((done / resolved) * 100) : 0,
+    };
+  }, [dayBlocks]);
 
   return (
     <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#334155] dark:bg-[#1E293B]">
@@ -191,39 +219,27 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = ({
       </div>
 
       <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-12">
-        {hours.map((h) => {
-          const hhStr = String(h).padStart(2, '0');
-          const state = getHourBlockState(h);
-          const matched = dayBlocks.filter((b) => {
-            const startH = Math.floor(timeToMinutes(b.startTime) / 60);
-            const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
-            return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
-          });
-
+        {hourSlots.map((slot) => {
           let bgClass = 'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-300';
-          if (state === 'done') {
+          if (slot.state === 'done') {
             bgClass = 'border-emerald-500 bg-emerald-100 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200';
-          } else if (state === 'missed') {
+          } else if (slot.state === 'missed') {
             bgClass = 'border-rose-400 bg-rose-100 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200';
-          } else if (state === 'pending') {
+          } else if (slot.state === 'pending') {
             bgClass = 'border-[var(--app-accent)] bg-[color-mix(in_srgb,var(--app-accent)_14%,transparent)] text-slate-900 dark:text-white';
           }
 
           return (
             <button
-              key={h}
+              key={slot.h}
               type="button"
-              onClick={() => onSelectHour(`${hhStr}:00`)}
+              onClick={() => onSelectHour(`${slot.hhStr}:00`)}
               className={`group relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all tabular-nums ${bgClass}`}
-              title={
-                matched.length > 0
-                  ? `${hhStr}:00 — ${matched.map((b) => `${b.title} (${b.state})`).join('، ')}`
-                  : `${hhStr}:00 (خالی - کلیک برای شروع)`
-              }
+              title={slot.titleText}
             >
-              <span className="text-xs font-extrabold">{hhStr}</span>
+              <span className="text-xs font-extrabold">{slot.hhStr}</span>
               <span className="mt-0.5 text-[9px] opacity-80">
-                {state === 'done' ? 'موفق' : state === 'missed' ? 'ناموفق' : state === 'pending' ? 'در صف' : 'خالی'}
+                {slot.state === 'done' ? 'موفق' : slot.state === 'missed' ? 'ناموفق' : slot.state === 'pending' ? 'در صف' : 'خالی'}
               </span>
             </button>
           );
@@ -231,7 +247,7 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = ({
       </div>
     </div>
   );
-};
+});
 
 export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   domains,
@@ -442,24 +458,37 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     setTimeout(() => setJustAddedNotice(null), 4000);
   };
 
-  const hasOverlap = (list: DailyBlock[], idx: number): boolean => {
-    const curr = list[idx];
-    const currStart = timeToMinutes(curr.startTime);
-    const currEnd = timeToMinutes(curr.endTime);
-    return list.some((other, j) => {
-      if (idx === j) return false;
-      const oStart = timeToMinutes(other.startTime);
-      const oEnd = timeToMinutes(other.endTime);
-      return currStart < oEnd && currEnd > oStart;
+  const overlapIds = useMemo(() => {
+    const ids = new Set<string>();
+    weekBlocksByDate.forEach((list) => {
+      for (let i = 0; i < list.length; i++) {
+        const currStart = timeToMinutes(list[i].startTime);
+        const currEnd = timeToMinutes(list[i].endTime);
+        for (let j = i + 1; j < list.length; j++) {
+          const oStart = timeToMinutes(list[j].startTime);
+          const oEnd = timeToMinutes(list[j].endTime);
+          if (currStart < oEnd && currEnd > oStart) {
+            ids.add(list[i].id);
+            ids.add(list[j].id);
+          }
+        }
+      }
     });
-  };
+    return ids;
+  }, [weekBlocksByDate]);
 
-  const activeDayInfo = weekDays.find((d) => d.iso === activeTimelineISO) ?? weekDays[0];
+  const activeDayInfo = useMemo(
+    () => weekDays.find((d) => d.iso === activeTimelineISO) ?? weekDays[0],
+    [weekDays, activeTimelineISO]
+  );
   const activeDayBlocks = weekBlocksByDate.get(activeTimelineISO) ?? [];
 
   // Check if tomorrow has distinctive items (Night Before Reminder)
-  const tomorrowISO = addDaysISO(todayISO, 1);
-  const tomorrowDistinctiveBlocks = blocks.filter((b) => b.date === tomorrowISO && b.isDistinctive);
+  const tomorrowISO = useMemo(() => addDaysISO(todayISO, 1), [todayISO]);
+  const tomorrowDistinctiveBlocks = useMemo(
+    () => blocks.filter((b) => b.date === tomorrowISO && b.isDistinctive),
+    [blocks, tomorrowISO]
+  );
 
   return (
     <div className="space-y-6">
@@ -808,8 +837,8 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                   </p>
                 ) : (
                   <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
-                    {dayList.map((block, idx) => {
-                      const overlap = hasOverlap(dayList, idx);
+                    {dayList.map((block) => {
+                      const overlap = overlapIds.has(block.id);
                       return (
                         <div key={block.id} className="p-2.5">
                           <div className="flex items-start justify-between gap-1">

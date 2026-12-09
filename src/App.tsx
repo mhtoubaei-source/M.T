@@ -3,20 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
-import { ALL_NAV_ITEMS, AppHeader } from './components/AppHeader';
-import { DailyPlannerBoard } from './components/DailyPlannerBoard';
-import { FinanceManager } from './components/FinanceManager';
-import { GeneralSettingsView } from './components/GeneralSettingsView';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { AppHeader } from './components/AppHeader';
 import { OverviewDashboard } from './components/OverviewDashboard';
-import { ReportsView } from './components/ReportsView';
-import { SmartAssistantView } from './components/SmartAssistantView';
-import { TasksManager } from './components/TasksManager';
-import { WeeklyScheduleBuilder } from './components/WeeklyScheduleBuilder';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import {
   loadAppSettings,
-  loadDatabase,
+  loadDatabaseWithStatus,
   resetToEmptyDatabase,
   resetToSampleDatabase,
   saveAppSettings,
@@ -44,11 +38,40 @@ import {
 } from './utils/dateUtils';
 import { generateId } from './utils/formatters';
 
+const TasksManager = lazy(() =>
+  import('./components/TasksManager').then((m) => ({ default: m.TasksManager }))
+);
+const WeeklyScheduleBuilder = lazy(() =>
+  import('./components/WeeklyScheduleBuilder').then((m) => ({ default: m.WeeklyScheduleBuilder }))
+);
+const DailyPlannerBoard = lazy(() =>
+  import('./components/DailyPlannerBoard').then((m) => ({ default: m.DailyPlannerBoard }))
+);
+const SmartAssistantView = lazy(() =>
+  import('./components/SmartAssistantView').then((m) => ({ default: m.SmartAssistantView }))
+);
+const FinanceManager = lazy(() =>
+  import('./components/FinanceManager').then((m) => ({ default: m.FinanceManager }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const GeneralSettingsView = lazy(() =>
+  import('./components/GeneralSettingsView').then((m) => ({ default: m.GeneralSettingsView }))
+);
+
 const FONT_MAP: Record<FontChoice, string> = {
-  vazirmatn: '"Vazirmatn", system-ui, sans-serif',
-  ibm_plex: '"IBM Plex Sans Arabic", "Vazirmatn", sans-serif',
-  noto_naskh: '"Noto Naskh Arabic", "Vazirmatn", serif',
+  vazirmatn: '"Vazirmatn Variable", "Vazirmatn", system-ui, sans-serif',
+  ibm_plex: '"IBM Plex Sans Arabic", "Vazirmatn Variable", "Vazirmatn", sans-serif',
+  noto_naskh: '"Noto Naskh Arabic", "Vazirmatn Variable", "Vazirmatn", serif',
   system: 'system-ui, -apple-system, Tahoma, sans-serif',
+};
+
+const OPTIONAL_FONT_URLS: Partial<Record<FontChoice, string>> = {
+  ibm_plex:
+    'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap',
+  noto_naskh:
+    'https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap',
 };
 
 const SIZE_MAP: Record<TextSizeChoice, string> = {
@@ -71,18 +94,81 @@ const ACCENT_MAP: Record<AccentChoice, { main: string; hover: string }> = {
   amber: { main: '#d97706', hover: '#b45309' },
 };
 
+function TabLoadingFallback() {
+  return (
+    <div
+      className="flex flex-col gap-4 animate-pulse"
+      role="status"
+      aria-label="در حال بارگذاری بخش"
+    >
+      <div className="h-8 w-48 rounded-xl bg-slate-200 dark:bg-slate-800" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="h-28 rounded-2xl bg-white border border-[#E2E8F0] dark:bg-[#1E293B] dark:border-[#334155]" />
+        <div className="h-28 rounded-2xl bg-white border border-[#E2E8F0] dark:bg-[#1E293B] dark:border-[#334155]" />
+        <div className="h-28 rounded-2xl bg-white border border-[#E2E8F0] dark:bg-[#1E293B] dark:border-[#334155]" />
+      </div>
+      <div className="h-64 rounded-2xl bg-white border border-[#E2E8F0] dark:bg-[#1E293B] dark:border-[#334155]" />
+    </div>
+  );
+}
+
 export default function App() {
-  const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const [initialLoad] = useState(() => loadDatabaseWithStatus());
+  const [db, setDb] = useState<AppDatabase>(() => initialLoad.db);
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [monitorDate, setMonitorDate] = useState<string>(() => getTodayISO());
+  const [storageWarning, setStorageWarning] = useState<string | null>(
+    initialLoad.status === 'corrupted_recovered' ? initialLoad.error ?? null : null
+  );
+  const [swUpdateHandler, setSwUpdateHandler] = useState<(() => Promise<void>) | null>(null);
 
+  const isFirstMountDb = useRef(true);
+  const isFirstMountSettings = useRef(true);
   const deviceProfile = useDeviceProfile(settings.layoutMode);
+  const isOnline = useOnlineStatus();
 
-  // Sync DB to localStorage
+  // Sync DB to localStorage only after actual mutations (avoid redundant write on mount)
   useEffect(() => {
-    saveDatabase(db);
+    if (isFirstMountDb.current) {
+      isFirstMountDb.current = false;
+      return;
+    }
+    const result = saveDatabase(db);
+    if (!result.ok && result.error) {
+      setStorageWarning(result.error);
+    } else if (result.ok) {
+      setStorageWarning((prev) =>
+        prev && prev.includes('فضای ذخیره‌ساز') ? null : prev
+      );
+    }
   }, [db]);
+
+  // Listen to Service Worker update availability
+  useEffect(() => {
+    const onSwUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ applyUpdate?: () => Promise<void> }>).detail;
+      if (detail?.applyUpdate) {
+        setSwUpdateHandler(() => detail.applyUpdate!);
+      }
+    };
+    window.addEventListener('nazmyar:sw-update', onSwUpdate);
+    return () => window.removeEventListener('nazmyar:sw-update', onSwUpdate);
+  }, []);
+
+  // Load secondary optional fonts on-demand only when selected in Settings
+  useEffect(() => {
+    const fontUrl = OPTIONAL_FONT_URLS[settings.fontFamily];
+    if (!fontUrl) return;
+    const linkId = `nazmyar-opt-font-${settings.fontFamily}`;
+    if (document.getElementById(linkId)) return;
+    const link = document.createElement('link');
+    link.id = linkId;
+    link.rel = 'stylesheet';
+    link.crossOrigin = 'anonymous';
+    link.href = fontUrl;
+    document.head.appendChild(link);
+  }, [settings.fontFamily]);
 
   // Apply & persist AppSettings (theme, font, size, density, accent)
   useEffect(() => {
@@ -104,247 +190,325 @@ export default function App() {
       settings.activeIconColor || '#6d28d9'
     );
 
-    saveAppSettings(settings);
+    if (isFirstMountSettings.current) {
+      isFirstMountSettings.current = false;
+      return;
+    }
+    const result = saveAppSettings(settings);
+    if (!result.ok && result.error) {
+      setStorageWarning(result.error);
+    }
   }, [settings]);
 
-  const updateDb = (updater: (prev: AppDatabase) => AppDatabase) => {
+  const updateDb = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
     setDb((prev) => updater(prev));
-  };
+  }, []);
 
   // Domain CRUD
-  const handleAddDomain = (domain: DomainCategory) => {
-    updateDb((prev) => ({ ...prev, domains: [...prev.domains, domain] }));
-  };
+  const handleAddDomain = useCallback(
+    (domain: DomainCategory) => {
+      updateDb((prev) => ({ ...prev, domains: [...prev.domains, domain] }));
+    },
+    [updateDb]
+  );
 
-  const handleUpdateDomain = (domain: DomainCategory) => {
-    updateDb((prev) => ({
-      ...prev,
-      domains: prev.domains.map((d) => (d.id === domain.id ? domain : d)),
-    }));
-  };
+  const handleUpdateDomain = useCallback(
+    (domain: DomainCategory) => {
+      updateDb((prev) => ({
+        ...prev,
+        domains: prev.domains.map((d) => (d.id === domain.id ? domain : d)),
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteDomain = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      domains: prev.domains.filter((d) => d.id !== id),
-    }));
-  };
+  const handleDeleteDomain = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        domains: prev.domains.filter((d) => d.id !== id),
+      }));
+    },
+    [updateDb]
+  );
 
   // Tasks CRUD
-  const handleSaveTask = (task: TaskItem) => {
-    updateDb((prev) => {
-      const exists = prev.tasks.some((t) => t.id === task.id);
-      return {
+  const handleSaveTask = useCallback(
+    (task: TaskItem) => {
+      updateDb((prev) => {
+        const exists = prev.tasks.some((t) => t.id === task.id);
+        return {
+          ...prev,
+          tasks: exists
+            ? prev.tasks.map((t) => (t.id === task.id ? task : t))
+            : [task, ...prev.tasks],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const handleDeleteTask = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
         ...prev,
-        tasks: exists
-          ? prev.tasks.map((t) => (t.id === task.id ? task : t))
-          : [task, ...prev.tasks],
-      };
-    });
-  };
+        tasks: prev.tasks.filter((t) => t.id !== id),
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteTask = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      tasks: prev.tasks.filter((t) => t.id !== id),
-    }));
-  };
+  const handleSendTaskToTodayPlanner = useCallback(
+    (task: TaskItem) => {
+      const today = getTodayISO();
+      updateDb((prev) => {
+        const todayPlanned = prev.blocks
+          .filter((b) => b.date === today && !b.isUnplanned)
+          .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+        const last = todayPlanned[todayPlanned.length - 1];
+        const nextSlot = last
+          ? getNextDefaultTimeSlot(last.endTime, 60)
+          : { startTime: '16:00', endTime: '17:00', duration: 60 };
 
-  const handleSendTaskToTodayPlanner = (task: TaskItem) => {
-    const today = getTodayISO();
-    updateDb((prev) => {
-      const todayPlanned = prev.blocks
-        .filter((b) => b.date === today && !b.isUnplanned)
-        .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-      const last = todayPlanned[todayPlanned.length - 1];
-      const nextSlot = last
-        ? getNextDefaultTimeSlot(last.endTime, 60)
-        : { startTime: '16:00', endTime: '17:00', duration: 60 };
-
-      const block: DailyBlock = {
-        id: generateId('blk'),
-        date: today,
-        title: task.title,
-        domainId: task.domainId,
-        startTime: nextSlot.startTime,
-        endTime: nextSlot.endTime,
-        targetMinutes: nextSlot.duration,
-        isUnplanned: false,
-        linkedTaskId: task.id,
-        deliverableNote: task.deliverable,
-        state: 'pending',
-      };
-      return {
-        ...prev,
-        blocks: [block, ...prev.blocks],
-      };
-    });
-  };
+        const block: DailyBlock = {
+          id: generateId('blk'),
+          date: today,
+          title: task.title,
+          domainId: task.domainId,
+          startTime: nextSlot.startTime,
+          endTime: nextSlot.endTime,
+          targetMinutes: nextSlot.duration,
+          isUnplanned: false,
+          linkedTaskId: task.id,
+          deliverableNote: task.deliverable,
+          state: 'pending',
+        };
+        return {
+          ...prev,
+          blocks: [block, ...prev.blocks],
+        };
+      });
+    },
+    [updateDb]
+  );
 
   // Schedule & Monitor Blocks CRUD
-  const handleSaveBlocksBatch = (newBlocks: DailyBlock[]) => {
-    updateDb((prev) => ({
-      ...prev,
-      blocks: [...newBlocks, ...prev.blocks],
-    }));
-  };
-
-  const handleSaveBlock = (block: DailyBlock) => {
-    updateDb((prev) => {
-      const exists = prev.blocks.some((b) => b.id === block.id);
-      return {
+  const handleSaveBlocksBatch = useCallback(
+    (newBlocks: DailyBlock[]) => {
+      updateDb((prev) => ({
         ...prev,
-        blocks: exists
-          ? prev.blocks.map((b) => (b.id === block.id ? block : b))
-          : [block, ...prev.blocks],
-      };
-    });
-  };
+        blocks: [...newBlocks, ...prev.blocks],
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteBlock = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      blocks: prev.blocks.filter((b) => b.id !== id),
-    }));
-  };
+  const handleSaveBlock = useCallback(
+    (block: DailyBlock) => {
+      updateDb((prev) => {
+        const exists = prev.blocks.some((b) => b.id === block.id);
+        return {
+          ...prev,
+          blocks: exists
+            ? prev.blocks.map((b) => (b.id === block.id ? block : b))
+            : [block, ...prev.blocks],
+        };
+      });
+    },
+    [updateDb]
+  );
 
-  const handleOpenMonitorForDate = (isoDate: string) => {
+  const handleDeleteBlock = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        blocks: prev.blocks.filter((b) => b.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const handleOpenMonitorForDate = useCallback((isoDate: string) => {
     setMonitorDate(isoDate);
     setActiveTab('monitor');
-  };
+  }, []);
 
   // Finance CRUD
-  const handleSaveIncome = (income: IncomeEntry) => {
-    updateDb((prev) => {
-      const exists = prev.incomes.some((i) => i.id === income.id);
-      return {
+  const handleSaveIncome = useCallback(
+    (income: IncomeEntry) => {
+      updateDb((prev) => {
+        const exists = prev.incomes.some((i) => i.id === income.id);
+        return {
+          ...prev,
+          incomes: exists
+            ? prev.incomes.map((i) => (i.id === income.id ? income : i))
+            : [income, ...prev.incomes],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const handleDeleteIncome = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
         ...prev,
-        incomes: exists
-          ? prev.incomes.map((i) => (i.id === income.id ? income : i))
-          : [income, ...prev.incomes],
-      };
-    });
-  };
+        incomes: prev.incomes.filter((i) => i.id !== id),
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteIncome = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      incomes: prev.incomes.filter((i) => i.id !== id),
-    }));
-  };
+  const handleSaveFixed = useCallback(
+    (commitment: FixedCommitment) => {
+      updateDb((prev) => {
+        const exists = prev.fixedCommitments.some((f) => f.id === commitment.id);
+        return {
+          ...prev,
+          fixedCommitments: exists
+            ? prev.fixedCommitments.map((f) => (f.id === commitment.id ? commitment : f))
+            : [commitment, ...prev.fixedCommitments],
+        };
+      });
+    },
+    [updateDb]
+  );
 
-  const handleSaveFixed = (commitment: FixedCommitment) => {
-    updateDb((prev) => {
-      const exists = prev.fixedCommitments.some((f) => f.id === commitment.id);
-      return {
+  const handleDeleteFixed = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
         ...prev,
-        fixedCommitments: exists
-          ? prev.fixedCommitments.map((f) => (f.id === commitment.id ? commitment : f))
-          : [commitment, ...prev.fixedCommitments],
-      };
-    });
-  };
+        fixedCommitments: prev.fixedCommitments.filter((f) => f.id !== id),
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteFixed = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      fixedCommitments: prev.fixedCommitments.filter((f) => f.id !== id),
-    }));
-  };
-
-  const handleToggleFixedPaid = (id: string) => {
-    const today = getTodayISO();
-    updateDb((prev) => ({
-      ...prev,
-      fixedCommitments: prev.fixedCommitments.map((f) =>
-        f.id === id
-          ? {
-              ...f,
-              status: f.status === 'paid' ? 'pending' : 'paid',
-              lastPaidDate: f.status === 'paid' ? undefined : today,
-            }
-          : f
-      ),
-    }));
-  };
-
-  const handleMarkCommitmentPaid = (id: string) => {
-    const today = getTodayISO();
-    updateDb((prev) => ({
-      ...prev,
-      fixedCommitments: prev.fixedCommitments.map((f) =>
-        f.id === id ? { ...f, status: 'paid', lastPaidDate: today } : f
-      ),
-    }));
-  };
-
-  const handleSaveVariable = (expense: VariableExpense) => {
-    updateDb((prev) => {
-      const exists = prev.variableExpenses.some((e) => e.id === expense.id);
-      return {
+  const handleToggleFixedPaid = useCallback(
+    (id: string) => {
+      const today = getTodayISO();
+      updateDb((prev) => ({
         ...prev,
-        variableExpenses: exists
-          ? prev.variableExpenses.map((e) => (e.id === expense.id ? expense : e))
-          : [expense, ...prev.variableExpenses],
-      };
-    });
-  };
+        fixedCommitments: prev.fixedCommitments.map((f) =>
+          f.id === id
+            ? {
+                ...f,
+                status: f.status === 'paid' ? 'pending' : 'paid',
+                lastPaidDate: f.status === 'paid' ? undefined : today,
+              }
+            : f
+        ),
+      }));
+    },
+    [updateDb]
+  );
 
-  const handleDeleteVariable = (id: string) => {
-    updateDb((prev) => ({
-      ...prev,
-      variableExpenses: prev.variableExpenses.filter((e) => e.id !== id),
-    }));
-  };
+  const handleMarkCommitmentPaid = useCallback(
+    (id: string) => {
+      const today = getTodayISO();
+      updateDb((prev) => ({
+        ...prev,
+        fixedCommitments: prev.fixedCommitments.map((f) =>
+          f.id === id ? { ...f, status: 'paid', lastPaidDate: today } : f
+        ),
+      }));
+    },
+    [updateDb]
+  );
+
+  const handleSaveVariable = useCallback(
+    (expense: VariableExpense) => {
+      updateDb((prev) => {
+        const exists = prev.variableExpenses.some((e) => e.id === expense.id);
+        return {
+          ...prev,
+          variableExpenses: exists
+            ? prev.variableExpenses.map((e) => (e.id === expense.id ? expense : e))
+            : [expense, ...prev.variableExpenses],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const handleDeleteVariable = useCallback(
+    (id: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        variableExpenses: prev.variableExpenses.filter((e) => e.id !== id),
+      }));
+    },
+    [updateDb]
+  );
 
   // Sample & Backup Handlers
-  const handleClearSampleData = () => {
-    setDb(resetToEmptyDatabase());
-  };
+  const handleClearSampleData = useCallback(() => {
+    const res = resetToEmptyDatabase();
+    setDb(res.db);
+    if (!res.saveResult.ok && res.saveResult.error) {
+      setStorageWarning(res.saveResult.error);
+    }
+  }, []);
 
-  const handleRestoreSampleData = () => {
-    setDb(resetToSampleDatabase());
-  };
+  const handleRestoreSampleData = useCallback(() => {
+    const res = resetToSampleDatabase();
+    setDb(res.db);
+    if (!res.saveResult.ok && res.saveResult.error) {
+      setStorageWarning(res.saveResult.error);
+    }
+  }, []);
 
-  const handleImportDatabase = (nextDb: AppDatabase) => {
-    setDb({
-      ...nextDb,
-      domains: nextDb.domains.length > 0 ? nextDb.domains : db.domains,
-    });
-  };
+  const handleImportDatabase = useCallback(
+    (nextDb: AppDatabase) => {
+      updateDb((prev) => ({
+        ...nextDb,
+        domains: nextDb.domains.length > 0 ? nextDb.domains : prev.domains,
+      }));
+    },
+    [updateDb]
+  );
 
   // Custom Duration Presets & Miss Reasons in Settings
-  const handleAddCustomDuration = (minutes: number) => {
+  const handleAddCustomDuration = useCallback((minutes: number) => {
     setSettings((prev) => ({
       ...prev,
       customDurationPresets: prev.customDurationPresets.includes(minutes)
         ? prev.customDurationPresets
         : [...prev.customDurationPresets, minutes],
     }));
-  };
+  }, []);
 
-  const handleRemoveCustomDuration = (minutes: number) => {
+  const handleRemoveCustomDuration = useCallback((minutes: number) => {
     setSettings((prev) => ({
       ...prev,
       customDurationPresets: prev.customDurationPresets.filter((m) => m !== minutes),
     }));
-  };
+  }, []);
 
-  const handleAddCustomMissReason = (reason: string) => {
+  const handleAddCustomMissReason = useCallback((reason: string) => {
     setSettings((prev) => ({
       ...prev,
       customMissReasons: prev.customMissReasons.includes(reason)
         ? prev.customMissReasons
         : [...prev.customMissReasons, reason],
     }));
-  };
+  }, []);
 
-  const handleRemoveCustomMissReason = (reason: string) => {
+  const handleRemoveCustomMissReason = useCallback((reason: string) => {
     setSettings((prev) => ({
       ...prev,
       customMissReasons: prev.customMissReasons.filter((r) => r !== reason),
     }));
-  };
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      theme: prev.theme === 'light' ? 'dark' : 'light',
+    }));
+  }, []);
+
+  const handleOpenSchedule = useCallback(() => setActiveTab('schedule'), []);
 
   const showDesktopSidebar = deviceProfile.effectiveLayout === 'wide';
 
@@ -358,12 +522,7 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         theme={settings.theme}
-        onToggleTheme={() =>
-          setSettings((prev) => ({
-            ...prev,
-            theme: prev.theme === 'light' ? 'dark' : 'light',
-          }))
-        }
+        onToggleTheme={handleToggleTheme}
         hasSampleData={db.hasSampleData}
         onClearSampleData={handleClearSampleData}
         deviceProfile={deviceProfile}
@@ -375,6 +534,41 @@ export default function App() {
             showDesktopSidebar ? 'max-w-[1120px]' : 'max-w-4xl'
           }`}
         >
+          {storageWarning && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              <span>{storageWarning}</span>
+              <button
+                type="button"
+                onClick={() => setStorageWarning(null)}
+                className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
+              >
+                بستن
+              </button>
+            </div>
+          )}
+
+          {swUpdateHandler && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs font-medium text-violet-950 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-200">
+              <span>نسخه جدید نظم‌یار آماده اعمال است.</span>
+              <button
+                type="button"
+                onClick={() => swUpdateHandler()}
+                className="rounded-lg bg-[var(--app-accent)] px-3 py-1 text-[11px] font-bold text-white"
+              >
+                به‌روزرسانی برنامه
+              </button>
+            </div>
+          )}
+
+          {!isOnline && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+              حالت آفلاین فعال است — تمام داده‌ها روی حافظه محلی دستگاه ذخیره و پردازش می‌شوند.
+            </div>
+          )}
+
           {activeTab === 'overview' && (
             <OverviewDashboard
               db={db}
@@ -383,85 +577,89 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'tasks' && (
-            <TasksManager
-              domains={db.domains}
-              tasks={db.tasks}
-              onAddDomain={handleAddDomain}
-              onUpdateDomain={handleUpdateDomain}
-              onDeleteDomain={handleDeleteDomain}
-              onSaveTask={handleSaveTask}
-              onDeleteTask={handleDeleteTask}
-              onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
-            />
-          )}
+          {activeTab !== 'overview' && (
+            <Suspense fallback={<TabLoadingFallback />}>
+              {activeTab === 'tasks' && (
+                <TasksManager
+                  domains={db.domains}
+                  tasks={db.tasks}
+                  onAddDomain={handleAddDomain}
+                  onUpdateDomain={handleUpdateDomain}
+                  onDeleteDomain={handleDeleteDomain}
+                  onSaveTask={handleSaveTask}
+                  onDeleteTask={handleDeleteTask}
+                  onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
+                />
+              )}
 
-          {activeTab === 'schedule' && (
-            <WeeklyScheduleBuilder
-              domains={db.domains}
-              blocks={db.blocks}
-              onSaveBlocksBatch={handleSaveBlocksBatch}
-              onSaveBlock={handleSaveBlock}
-              onDeleteBlock={handleDeleteBlock}
-              onOpenMonitorForDate={handleOpenMonitorForDate}
-              onNavigate={setActiveTab}
-            />
-          )}
+              {activeTab === 'schedule' && (
+                <WeeklyScheduleBuilder
+                  domains={db.domains}
+                  blocks={db.blocks}
+                  onSaveBlocksBatch={handleSaveBlocksBatch}
+                  onSaveBlock={handleSaveBlock}
+                  onDeleteBlock={handleDeleteBlock}
+                  onOpenMonitorForDate={handleOpenMonitorForDate}
+                  onNavigate={setActiveTab}
+                />
+              )}
 
-          {activeTab === 'monitor' && (
-            <DailyPlannerBoard
-              domains={db.domains}
-              blocks={db.blocks}
-              selectedDate={monitorDate}
-              onSelectDate={setMonitorDate}
-              onSaveBlock={handleSaveBlock}
-              onDeleteBlock={handleDeleteBlock}
-              onOpenSchedule={() => setActiveTab('schedule')}
-              customDurationPresets={settings.customDurationPresets}
-              customMissReasons={settings.customMissReasons}
-              onAddCustomDuration={handleAddCustomDuration}
-              onRemoveCustomDuration={handleRemoveCustomDuration}
-              onAddCustomMissReason={handleAddCustomMissReason}
-              onRemoveCustomMissReason={handleRemoveCustomMissReason}
-            />
-          )}
+              {activeTab === 'monitor' && (
+                <DailyPlannerBoard
+                  domains={db.domains}
+                  blocks={db.blocks}
+                  selectedDate={monitorDate}
+                  onSelectDate={setMonitorDate}
+                  onSaveBlock={handleSaveBlock}
+                  onDeleteBlock={handleDeleteBlock}
+                  onOpenSchedule={handleOpenSchedule}
+                  customDurationPresets={settings.customDurationPresets}
+                  customMissReasons={settings.customMissReasons}
+                  onAddCustomDuration={handleAddCustomDuration}
+                  onRemoveCustomDuration={handleRemoveCustomDuration}
+                  onAddCustomMissReason={handleAddCustomMissReason}
+                  onRemoveCustomMissReason={handleRemoveCustomMissReason}
+                />
+              )}
 
-          {activeTab === 'assistant' && (
-            <SmartAssistantView db={db} onNavigate={setActiveTab} />
-          )}
+              {activeTab === 'assistant' && (
+                <SmartAssistantView db={db} onNavigate={setActiveTab} />
+              )}
 
-          {activeTab === 'finance' && (
-            <FinanceManager
-              incomes={db.incomes}
-              fixedCommitments={db.fixedCommitments}
-              variableExpenses={db.variableExpenses}
-              onSaveIncome={handleSaveIncome}
-              onDeleteIncome={handleDeleteIncome}
-              onSaveFixed={handleSaveFixed}
-              onDeleteFixed={handleDeleteFixed}
-              onToggleFixedPaid={handleToggleFixedPaid}
-              onSaveVariable={handleSaveVariable}
-              onDeleteVariable={handleDeleteVariable}
-            />
-          )}
+              {activeTab === 'finance' && (
+                <FinanceManager
+                  incomes={db.incomes}
+                  fixedCommitments={db.fixedCommitments}
+                  variableExpenses={db.variableExpenses}
+                  onSaveIncome={handleSaveIncome}
+                  onDeleteIncome={handleDeleteIncome}
+                  onSaveFixed={handleSaveFixed}
+                  onDeleteFixed={handleDeleteFixed}
+                  onToggleFixedPaid={handleToggleFixedPaid}
+                  onSaveVariable={handleSaveVariable}
+                  onDeleteVariable={handleDeleteVariable}
+                />
+              )}
 
-          {activeTab === 'reports' && (
-            <ReportsView
-              db={db}
-              onOpenMonitorForDate={handleOpenMonitorForDate}
-            />
-          )}
+              {activeTab === 'reports' && (
+                <ReportsView
+                  db={db}
+                  onOpenMonitorForDate={handleOpenMonitorForDate}
+                />
+              )}
 
-          {activeTab === 'settings' && (
-            <GeneralSettingsView
-              settings={settings}
-              onUpdateSettings={setSettings}
-              deviceProfile={deviceProfile}
-              db={db}
-              onImportDatabase={handleImportDatabase}
-              onClearAllData={handleClearSampleData}
-              onRestoreSampleData={handleRestoreSampleData}
-            />
+              {activeTab === 'settings' && (
+                <GeneralSettingsView
+                  settings={settings}
+                  onUpdateSettings={setSettings}
+                  deviceProfile={deviceProfile}
+                  db={db}
+                  onImportDatabase={handleImportDatabase}
+                  onClearAllData={handleClearSampleData}
+                  onRestoreSampleData={handleRestoreSampleData}
+                />
+              )}
+            </Suspense>
           )}
         </div>
       </main>

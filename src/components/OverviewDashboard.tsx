@@ -33,7 +33,7 @@ interface OverviewDashboardProps {
   onMarkCommitmentPaid: (id: string) => void;
 }
 
-export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
+export const OverviewDashboard: React.FC<OverviewDashboardProps> = React.memo(({
   db,
   onNavigate,
   onMarkCommitmentPaid,
@@ -53,47 +53,91 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   });
 
   const today = getTodayISO();
-  const domainMap = new Map(db.domains.map((d) => [d.id, d.name]));
+  const domainMap = useMemo(
+    () => new Map(db.domains.map((d) => [d.id, d.name])),
+    [db.domains]
+  );
 
   // Today's blocks metrics
-  const todayBlocks = db.blocks.filter((b) => b.date === today);
-  const doneToday = todayBlocks.filter((b) => b.state === 'done');
-  const missedToday = todayBlocks.filter((b) => b.state === 'missed');
-  const pendingToday = todayBlocks.filter((b) => b.state === 'pending');
+  const {
+    todayBlocks,
+    doneToday,
+    missedToday,
+    pendingToday,
+    focusScoresToday,
+    avgFocusToday,
+    targetMinutesToday,
+    actualMinutesToday,
+    timeProgressPct,
+  } = useMemo(() => {
+    const blocksToday = db.blocks.filter((b) => b.date === today);
+    const done = blocksToday.filter((b) => b.state === 'done');
+    const missed = blocksToday.filter((b) => b.state === 'missed');
+    const pending = blocksToday.filter((b) => b.state === 'pending');
 
-  const focusScoresToday = doneToday
-    .map((b) => b.focusScore)
-    .filter((s): s is number => typeof s === 'number' && s > 0);
-  const avgFocusToday =
-    focusScoresToday.length > 0
-      ? focusScoresToday.reduce((a, b) => a + b, 0) / focusScoresToday.length
-      : 0;
+    const scores = done
+      .map((b) => b.focusScore)
+      .filter((s): s is number => typeof s === 'number' && s > 0);
+    const avg =
+      scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
 
-  const targetMinutesToday = todayBlocks.reduce((sum, b) => sum + b.targetMinutes, 0);
-  const actualMinutesToday = doneToday.reduce((sum, b) => sum + (b.actualMinutes ?? 0), 0);
-  const timeProgressPct =
-    targetMinutesToday > 0
-      ? Math.min(100, Math.round((actualMinutesToday / targetMinutesToday) * 100))
-      : 0;
+    const targetMins = blocksToday.reduce((sum, b) => sum + b.targetMinutes, 0);
+    const actualMins = done.reduce((sum, b) => sum + (b.actualMinutes ?? 0), 0);
+    const progressPct =
+      targetMins > 0 ? Math.min(100, Math.round((actualMins / targetMins) * 100)) : 0;
+
+    return {
+      todayBlocks: blocksToday,
+      doneToday: done,
+      missedToday: missed,
+      pendingToday: pending,
+      focusScoresToday: scores,
+      avgFocusToday: avg,
+      targetMinutesToday: targetMins,
+      actualMinutesToday: actualMins,
+      timeProgressPct: progressPct,
+    };
+  }, [db.blocks, today]);
 
   // Finance metrics
-  const totalIncome = db.incomes.reduce((sum, i) => sum + i.amount, 0);
-  const paidCommitmentsTotal = db.fixedCommitments
-    .filter((c) => c.status === 'paid')
-    .reduce((sum, c) => sum + c.amount, 0);
-  const allCommitmentsTotal = db.fixedCommitments.reduce((sum, c) => sum + c.amount, 0);
-  const variableTotal = db.variableExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const cashBalance = totalIncome - paidCommitmentsTotal - variableTotal;
+  const {
+    totalIncome,
+    allCommitmentsTotal,
+    variableTotal,
+    cashBalance,
+    essentialTotal,
+    discretionaryTotal,
+    essentialPct,
+    discretionaryPct,
+  } = useMemo(() => {
+    const incTotal = db.incomes.reduce((sum, i) => sum + i.amount, 0);
+    const paidCommitments = db.fixedCommitments
+      .filter((c) => c.status === 'paid')
+      .reduce((sum, c) => sum + c.amount, 0);
+    const allCommitments = db.fixedCommitments.reduce((sum, c) => sum + c.amount, 0);
+    const varTotal = db.variableExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const balance = incTotal - paidCommitments - varTotal;
 
-  const essentialTotal = db.variableExpenses
-    .filter((e) => e.necessity === 'essential')
-    .reduce((sum, e) => sum + e.amount, 0);
-  const discretionaryTotal = db.variableExpenses
-    .filter((e) => e.necessity === 'discretionary')
-    .reduce((sum, e) => sum + e.amount, 0);
-  const essentialPct =
-    variableTotal > 0 ? Math.round((essentialTotal / variableTotal) * 100) : 0;
-  const discretionaryPct = variableTotal > 0 ? 100 - essentialPct : 0;
+    const essTotal = db.variableExpenses
+      .filter((e) => e.necessity === 'essential')
+      .reduce((sum, e) => sum + e.amount, 0);
+    const discTotal = db.variableExpenses
+      .filter((e) => e.necessity === 'discretionary')
+      .reduce((sum, e) => sum + e.amount, 0);
+    const essPct = varTotal > 0 ? Math.round((essTotal / varTotal) * 100) : 0;
+    const discPct = varTotal > 0 ? 100 - essPct : 0;
+
+    return {
+      totalIncome: incTotal,
+      allCommitmentsTotal: allCommitments,
+      variableTotal: varTotal,
+      cashBalance: balance,
+      essentialTotal: essTotal,
+      discretionaryTotal: discTotal,
+      essentialPct: essPct,
+      discretionaryPct: discPct,
+    };
+  }, [db.incomes, db.fixedCommitments, db.variableExpenses]);
 
   // Commitment alerts sorted by urgency
   const commitmentRows: Array<{
@@ -101,23 +145,29 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     severity: 'overdue' | 'due_today' | 'due_soon' | 'upcoming' | 'paid';
     label: string;
     daysDelta: number;
-  }> = db.fixedCommitments
-    .map((commitment) => ({
-      commitment,
-      ...getCommitmentAlertState(commitment, today),
-    }))
-    .sort((a, b) => a.daysDelta - b.daysDelta);
+  }> = useMemo(
+    () =>
+      db.fixedCommitments
+        .map((commitment) => ({
+          commitment,
+          ...getCommitmentAlertState(commitment, today),
+        }))
+        .sort((a, b) => a.daysDelta - b.daysDelta),
+    [db.fixedCommitments, today]
+  );
 
-  const urgentTasks = db.tasks
-    .filter((t) => t.status !== 'completed')
-    .sort((a, b) => {
-      const pWeight = { high: 0, medium: 1, low: 2 };
-      if (pWeight[a.priority] !== pWeight[b.priority]) {
-        return pWeight[a.priority] - pWeight[b.priority];
-      }
-      return a.dueDate.localeCompare(b.dueDate);
-    })
-    .slice(0, 4);
+  const urgentTasks = useMemo(() => {
+    const pWeight = { high: 0, medium: 1, low: 2 };
+    return db.tasks
+      .filter((t) => t.status !== 'completed')
+      .sort((a, b) => {
+        if (pWeight[a.priority] !== pWeight[b.priority]) {
+          return pWeight[a.priority] - pWeight[b.priority];
+        }
+        return a.dueDate.localeCompare(b.dueDate);
+      })
+      .slice(0, 4);
+  }, [db.tasks]);
 
   const assistantHighlights = useMemo(() => analyzeDatabaseOffline(db).slice(0, 3), [db]);
 
@@ -655,4 +705,4 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       </div>
     </div>
   );
-};
+});

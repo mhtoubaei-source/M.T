@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,18 +6,16 @@ import {
   Clock,
   FileSpreadsheet,
   Wallet,
-  X,
 } from 'lucide-react';
-import { HeatmapCalendarView } from './HeatmapCalendarView';
 import {
   AppDatabase,
-  DailyBlock,
   DURATION_PRESETS,
   ReportTimeframe,
 } from '../types';
 import {
   addDaysISO,
   formatJalaliDate,
+  formatJalaliMonthYear,
   formatJalaliShort,
   getCommitmentAlertState,
   getJalaliParts,
@@ -30,6 +28,10 @@ import {
   exportBlocksCSV,
   exportFinanceCSV,
 } from '../utils/exportUtils';
+
+const HeatmapCalendarView = lazy(() =>
+  import('./HeatmapCalendarView').then((m) => ({ default: m.HeatmapCalendarView }))
+);
 import {
   formatCurrency,
   formatMinutesToPersian,
@@ -71,11 +73,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
       return `هفته ${formatJalaliShort(start)} تا ${formatJalaliShort(end)}`;
     }
     if (timeframe === 'monthly') {
-      const parts = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-        month: 'long',
-        year: 'numeric',
-      }).format(new Date(referenceDate));
-      return `ماه ${parts}`;
+      return `ماه ${formatJalaliMonthYear(referenceDate)}`;
     }
     const jYear = getJalaliParts(referenceDate).year;
     return `سال ${jYear.toLocaleString('fa-IR', { useGrouping: false })} شمسی`;
@@ -105,18 +103,94 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
   const completionRate =
     resolvedTotal > 0 ? Math.round((doneBlocks.length / resolvedTotal) * 100) : 0;
 
-  const totalTargetMinutes = rangeBlocks
-    .filter((b) => b.state !== 'pending' || b.date <= todayISO)
-    .reduce((s, b) => s + (b.isUnplanned ? 0 : b.targetMinutes), 0);
-  const totalActualMinutes = doneBlocks.reduce((s, b) => s + (b.actualMinutes ?? 0), 0);
+  const {
+    totalTargetMinutes,
+    totalActualMinutes,
+    focusScores,
+    avgFocus,
+    unplannedDoneCount,
+    unplannedDoneMinutes,
+  } = useMemo(() => {
+    let targetSum = 0;
+    for (const b of rangeBlocks) {
+      if ((b.state !== 'pending' || b.date <= todayISO) && !b.isUnplanned) {
+        targetSum += b.targetMinutes;
+      }
+    }
+    let actualSum = 0;
+    let unplannedCount = 0;
+    let unplannedMins = 0;
+    const scores: number[] = [];
+    for (const b of doneBlocks) {
+      const mins = b.actualMinutes ?? 0;
+      actualSum += mins;
+      if (b.isUnplanned) {
+        unplannedCount += 1;
+        unplannedMins += mins;
+      }
+      if (typeof b.focusScore === 'number' && b.focusScore > 0) {
+        scores.push(b.focusScore);
+      }
+    }
+    const avg =
+      scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+    return {
+      totalTargetMinutes: targetSum,
+      totalActualMinutes: actualSum,
+      focusScores: scores,
+      avgFocus: avg,
+      unplannedDoneCount: unplannedCount,
+      unplannedDoneMinutes: unplannedMins,
+    };
+  }, [rangeBlocks, doneBlocks, todayISO]);
 
-  const focusScores = doneBlocks
-    .map((b) => b.focusScore)
-    .filter((s): s is number => typeof s === 'number' && s > 0);
-  const avgFocus =
-    focusScores.length > 0
-      ? focusScores.reduce((a, b) => a + b, 0) / focusScores.length
-      : 0;
+  const hourlySlots = useMemo(() => {
+    const dayBlocks = rangeBlocks.filter((b) => b.date === referenceDate);
+    return Array.from({ length: 24 }, (_, i) => {
+      const h = i + 1;
+      const hhStr = String(h).padStart(2, '0');
+      const matched = dayBlocks.filter((b) => {
+        const startH = Math.floor(timeToMinutes(b.startTime) / 60);
+        const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
+        return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+      });
+      let colorClass =
+        'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
+      if (matched.length > 0) {
+        if (matched.some((b) => b.state === 'missed')) {
+          colorClass =
+            'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
+        } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
+          colorClass =
+            'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
+        } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
+          colorClass =
+            'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
+        }
+      }
+      return {
+        h,
+        hhStr,
+        count: matched.length,
+        colorClass,
+        titleText: `${hhStr}:00 — ${
+          matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')
+        }`,
+      };
+    });
+  }, [rangeBlocks, referenceDate]);
+
+  const filteredResolvedBlocks = useMemo(
+    () =>
+      rangeBlocks
+        .filter((b) => {
+          if (b.state === 'pending') return false;
+          if (blockListTab === 'all') return true;
+          return b.state === blockListTab;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [rangeBlocks, blockListTab]
+  );
 
   // Breakdown by Domain
   const domainStats = useMemo(() => {
@@ -205,25 +279,49 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
     [db.variableExpenses, timeframe, referenceDate]
   );
 
-  const totalIncomeRange = rangeIncomes.reduce((s, i) => s + i.amount, 0);
-  const totalVariableRange = rangeVariable.reduce((s, e) => s + e.amount, 0);
-  const essentialRange = rangeVariable
-    .filter((e) => e.necessity === 'essential')
-    .reduce((s, e) => s + e.amount, 0);
-  const discretionaryRange = rangeVariable
-    .filter((e) => e.necessity === 'discretionary')
-    .reduce((s, e) => s + e.amount, 0);
-  const essentialCount = rangeVariable.filter((e) => e.necessity === 'essential').length;
-  const discretionaryCount = rangeVariable.filter(
-    (e) => e.necessity === 'discretionary'
-  ).length;
+  const {
+    totalIncomeRange,
+    totalVariableRange,
+    essentialRange,
+    discretionaryRange,
+    essentialCount,
+    discretionaryCount,
+  } = useMemo(() => {
+    const inc = rangeIncomes.reduce((s, i) => s + i.amount, 0);
+    let varSum = 0;
+    let essSum = 0;
+    let discSum = 0;
+    let essCnt = 0;
+    let discCnt = 0;
+    for (const e of rangeVariable) {
+      varSum += e.amount;
+      if (e.necessity === 'essential') {
+        essSum += e.amount;
+        essCnt += 1;
+      } else {
+        discSum += e.amount;
+        discCnt += 1;
+      }
+    }
+    return {
+      totalIncomeRange: inc,
+      totalVariableRange: varSum,
+      essentialRange: essSum,
+      discretionaryRange: discSum,
+      essentialCount: essCnt,
+      discretionaryCount: discCnt,
+    };
+  }, [rangeIncomes, rangeVariable]);
 
-  const totalFixedPaid = db.fixedCommitments
-    .filter((f) => f.status === 'paid')
-    .reduce((s, f) => s + f.amount, 0);
-  const totalFixedPending = db.fixedCommitments
-    .filter((f) => f.status === 'pending')
-    .reduce((s, f) => s + f.amount, 0);
+  const { totalFixedPaid, totalFixedPending } = useMemo(() => {
+    let paid = 0;
+    let pending = 0;
+    for (const f of db.fixedCommitments) {
+      if (f.status === 'paid') paid += f.amount;
+      else pending += f.amount;
+    }
+    return { totalFixedPaid: paid, totalFixedPending: pending };
+  }, [db.fixedCommitments]);
 
   // Category Breakdown for Variable Expenses
   const categoryBreakdown = useMemo(() => {
@@ -378,39 +476,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
           </div>
 
           <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-12">
-            {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => {
-              const hhStr = String(h).padStart(2, '0');
-              const matched = rangeBlocks.filter((b) => {
-                if (b.date !== referenceDate) return false;
-                const startH = Math.floor(timeToMinutes(b.startTime) / 60);
-                const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
-                return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
-              });
-
-              let colorClass = 'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
-              if (matched.length > 0) {
-                if (matched.some((b) => b.state === 'missed')) {
-                  colorClass = 'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
-                } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
-                  colorClass = 'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
-                } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
-                  colorClass = 'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
-                }
-              }
-
-              return (
-                <div
-                  key={h}
-                  className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center tabular-nums ${colorClass}`}
-                  title={`${hhStr}:00 — ${matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')}`}
-                >
-                  <span className="text-xs font-bold">{hhStr}</span>
-                  <span className="mt-0.5 text-[10px] opacity-80">
-                    {matched.length === 0 ? 'خالی' : `${matched.length.toLocaleString('fa-IR')} کاره`}
-                  </span>
-                </div>
-              );
-            })}
+            {hourlySlots.map((slot) => (
+              <div
+                key={slot.h}
+                className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center tabular-nums ${slot.colorClass}`}
+                title={slot.titleText}
+              >
+                <span className="text-xs font-bold">{slot.hhStr}</span>
+                <span className="mt-0.5 text-[10px] opacity-80">
+                  {slot.count === 0 ? 'خالی' : `${slot.count.toLocaleString('fa-IR')} کاره`}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -466,15 +543,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
               فعالیت‌های خارج از برنامه
             </span>
             <div className="mt-2 text-xl font-bold text-slate-900 tabular-nums dark:text-white">
-              {doneBlocks.filter((b) => b.isUnplanned).length.toLocaleString('fa-IR')} مورد
+              {unplannedDoneCount.toLocaleString('fa-IR')} مورد
             </div>
             <p className="mt-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-              مجموعاً{' '}
-              {formatMinutesToPersian(
-                doneBlocks
-                  .filter((b) => b.isUnplanned)
-                  .reduce((s, b) => s + (b.actualMinutes ?? 0), 0)
-              )}
+              مجموعاً {formatMinutesToPersian(unplannedDoneMinutes)}
             </p>
           </div>
         </div>
@@ -665,14 +737,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {rangeBlocks
-                    .filter((b) => {
-                      if (b.state === 'pending') return false;
-                      if (blockListTab === 'all') return true;
-                      return b.state === blockListTab;
-                    })
-                    .sort((a, b) => b.date.localeCompare(a.date))
-                    .map((b) => {
+                  {filteredResolvedBlocks.map((b) => {
                       const isDone = b.state === 'done';
                       const delta = (b.actualMinutes ?? 0) - b.targetMinutes;
                       return (
@@ -751,11 +816,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
 
       {/* SECTION 2: EMBEDDED JALALI HEATMAP CALENDAR */}
       <section aria-label="تقویم حرارتی عملکرد">
-        <HeatmapCalendarView
-          db={db}
-          onOpenMonitorForDate={onOpenMonitorForDate}
-          embedded
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 text-center text-xs text-slate-500 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-400">
+              در حال بارگذاری تقویم حرارتی...
+            </div>
+          }
+        >
+          <HeatmapCalendarView
+            db={db}
+            onOpenMonitorForDate={onOpenMonitorForDate}
+            embedded
+          />
+        </Suspense>
       </section>
 
       {/* SECTION 3: FINANCIAL REPORT DETAILS */}

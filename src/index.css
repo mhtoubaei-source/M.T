@@ -1,10 +1,11 @@
 @import "tailwindcss";
+@import "@fontsource-variable/vazirmatn";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --app-font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
-    --app-headline-font: "Noto Sans Arabic", "Vazirmatn", sans-serif;
+    --app-font-family: "Vazirmatn Variable", "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --app-headline-font: "Vazirmatn Variable", "Vazirmatn", "Noto Sans Arabic", sans-serif;
     --app-base-size: 15px;
     --app-accent: #6d28d9;
     --app-accent-hover: #5b21b6;

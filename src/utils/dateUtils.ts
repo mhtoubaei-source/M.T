@@ -54,19 +54,113 @@ export interface JalaliParts {
   day: number;
 }
 
-export function getJalaliParts(isoDate: string): JalaliParts {
-  const date = parseISODateLocal(isoDate);
+const MAX_DATE_CACHE_SIZE = 1500;
+
+let cachedPartsFormatter: Intl.DateTimeFormat | null | undefined;
+let cachedLongFormatter: Intl.DateTimeFormat | null | undefined;
+let cachedLongWeekdayFormatter: Intl.DateTimeFormat | null | undefined;
+let cachedShortFormatter: Intl.DateTimeFormat | null | undefined;
+let cachedMonthYearFormatter: Intl.DateTimeFormat | null | undefined;
+
+function getPartsFormatter(): Intl.DateTimeFormat | null {
+  if (cachedPartsFormatter !== undefined) return cachedPartsFormatter;
   try {
-    const formatter = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+    cachedPartsFormatter = new Intl.DateTimeFormat('en-US-u-ca-persian', {
       year: 'numeric',
       month: 'numeric',
       day: 'numeric',
     });
+  } catch {
+    cachedPartsFormatter = null;
+  }
+  return cachedPartsFormatter;
+}
+
+function getLongFormatter(includeWeekday: boolean): Intl.DateTimeFormat | null {
+  if (includeWeekday) {
+    if (cachedLongWeekdayFormatter !== undefined) return cachedLongWeekdayFormatter;
+    try {
+      cachedLongWeekdayFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+    } catch {
+      cachedLongWeekdayFormatter = null;
+    }
+    return cachedLongWeekdayFormatter;
+  }
+  if (cachedLongFormatter !== undefined) return cachedLongFormatter;
+  try {
+    cachedLongFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+  } catch {
+    cachedLongFormatter = null;
+  }
+  return cachedLongFormatter;
+}
+
+function getShortFormatter(): Intl.DateTimeFormat | null {
+  if (cachedShortFormatter !== undefined) return cachedShortFormatter;
+  try {
+    cachedShortFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    cachedShortFormatter = null;
+  }
+  return cachedShortFormatter;
+}
+
+function getMonthYearFormatter(): Intl.DateTimeFormat | null {
+  if (cachedMonthYearFormatter !== undefined) return cachedMonthYearFormatter;
+  try {
+    cachedMonthYearFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    cachedMonthYearFormatter = null;
+  }
+  return cachedMonthYearFormatter;
+}
+
+const jalaliPartsCache = new Map<string, JalaliParts>();
+const jalaliLongCache = new Map<string, string>();
+const jalaliShortCache = new Map<string, string>();
+const jalaliMonthYearCache = new Map<string, string>();
+const jalaliMonthDaysCache = new Map<string, JalaliCalendarDay[]>();
+
+function setBoundedCache<T>(cache: Map<string, T>, key: string, value: T): void {
+  if (cache.size >= MAX_DATE_CACHE_SIZE) {
+    const firstKey = cache.keys().next().value;
+    if (firstKey !== undefined) cache.delete(firstKey);
+  }
+  cache.set(key, value);
+}
+
+export function getJalaliParts(isoDate: string): JalaliParts {
+  const cached = jalaliPartsCache.get(isoDate);
+  if (cached) return cached;
+
+  const date = parseISODateLocal(isoDate);
+  const formatter = getPartsFormatter();
+  if (!formatter) {
+    return { year: 1405, month: 9, day: 15 };
+  }
+  try {
     const parts = formatter.formatToParts(date);
     const year = Number(parts.find((p) => p.type === 'year')?.value ?? 1405);
     const month = Number(parts.find((p) => p.type === 'month')?.value ?? 1);
     const day = Number(parts.find((p) => p.type === 'day')?.value ?? 1);
-    return { year, month, day };
+    const result = { year, month, day };
+    setBoundedCache(jalaliPartsCache, isoDate, result);
+    return result;
   } catch {
     return { year: 1405, month: 9, day: 15 };
   }
@@ -79,14 +173,16 @@ export function getPersianWeekdayIndex(isoDate: string): number {
 
 export function formatJalaliDate(isoDate: string, includeWeekday = false): string {
   if (!isoDate) return '—';
-  const date = parseISODateLocal(isoDate);
+  const cacheKey = `${includeWeekday ? '1' : '0'}:${isoDate}`;
+  const cached = jalaliLongCache.get(cacheKey);
+  if (cached) return cached;
+
+  const formatter = getLongFormatter(includeWeekday);
+  if (!formatter) return isoDate;
   try {
-    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-      weekday: includeWeekday ? 'long' : undefined,
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    }).format(date);
+    const formatted = formatter.format(parseISODateLocal(isoDate));
+    setBoundedCache(jalaliLongCache, cacheKey, formatted);
+    return formatted;
   } catch {
     return isoDate;
   }
@@ -94,12 +190,31 @@ export function formatJalaliDate(isoDate: string, includeWeekday = false): strin
 
 export function formatJalaliShort(isoDate: string): string {
   if (!isoDate) return '—';
-  const date = parseISODateLocal(isoDate);
+  const cached = jalaliShortCache.get(isoDate);
+  if (cached) return cached;
+
+  const formatter = getShortFormatter();
+  if (!formatter) return isoDate;
   try {
-    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-      month: 'short',
-      day: 'numeric',
-    }).format(date);
+    const formatted = formatter.format(parseISODateLocal(isoDate));
+    setBoundedCache(jalaliShortCache, isoDate, formatted);
+    return formatted;
+  } catch {
+    return isoDate;
+  }
+}
+
+export function formatJalaliMonthYear(isoDate: string): string {
+  if (!isoDate) return '—';
+  const cached = jalaliMonthYearCache.get(isoDate);
+  if (cached) return cached;
+
+  const formatter = getMonthYearFormatter();
+  if (!formatter) return isoDate;
+  try {
+    const formatted = formatter.format(parseISODateLocal(isoDate));
+    setBoundedCache(jalaliMonthYearCache, isoDate, formatted);
+    return formatted;
   } catch {
     return isoDate;
   }
@@ -145,6 +260,10 @@ export function getJalaliMonthDays(
   targetYear: number,
   targetMonth: number
 ): JalaliCalendarDay[] {
+  const cacheKey = `${targetYear}-${targetMonth}`;
+  const cached = jalaliMonthDaysCache.get(cacheKey);
+  if (cached) return cached;
+
   const approxGregYear = targetYear + 621 + (targetMonth >= 10 ? 1 : 0);
   const approxGregMonth = ((targetMonth + 2) % 12) + 1;
   let cursorISO = `${approxGregYear}-${String(approxGregMonth).padStart(2, '0')}-15`;
@@ -179,6 +298,7 @@ export function getJalaliMonthDays(
     });
     cursorISO = addDaysISO(cursorISO, 1);
   }
+  setBoundedCache(jalaliMonthDaysCache, cacheKey, days);
   return days;
 }
 
