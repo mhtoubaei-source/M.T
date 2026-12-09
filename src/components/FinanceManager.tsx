@@ -21,6 +21,7 @@ import {
   formatJalaliDate,
   getCommitmentAlertState,
   getTodayISO,
+  isValidISODate,
 } from '../utils/dateUtils';
 import { formatCurrency, generateId } from '../utils/formatters';
 
@@ -83,6 +84,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   const [varCategory, setVarCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [varNecessity, setVarNecessity] = useState<ExpenseNecessity>('essential');
   const [varDesc, setVarDesc] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const today = getTodayISO();
 
@@ -118,6 +120,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   );
 
   const openNewForm = () => {
+    setFormError(null);
     setEditingIncome(null);
     setEditingFixed(null);
     setEditingVar(null);
@@ -145,6 +148,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   };
 
   const handleEditIncome = (item: IncomeEntry) => {
+    setFormError(null);
     setSubTab('income');
     setEditingIncome(item);
     setIncSource(item.source);
@@ -155,6 +159,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   };
 
   const handleEditFixed = (item: FixedCommitment) => {
+    setFormError(null);
     setSubTab('fixed');
     setEditingFixed(item);
     setFixTitle(item.title);
@@ -167,6 +172,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
   };
 
   const handleEditVar = (item: VariableExpense) => {
+    setFormError(null);
     setSubTab('variable');
     setEditingVar(item);
     setVarTitle(item.title);
@@ -180,50 +186,129 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
 
   const submitIncome = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = Number(incAmount);
-    if (!incSource.trim() || !amount || amount <= 0) return;
+    const cleanSource = incSource.trim();
+    const amount = Math.round(Number(incAmount));
+    const cleanDate = incDate.trim() || today;
+    if (!cleanSource) {
+      setFormError('لطفاً منبع درآمد را وارد کنید.');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setFormError('مبلغ درآمد باید عددی مثبت و بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (!isValidISODate(cleanDate)) {
+      setFormError('تاریخ انتخاب‌شده برای درآمد معتبر نیست.');
+      return;
+    }
+    if (!editingIncome) {
+      const duplicate = incomes.some(
+        (i) =>
+          i.source.trim().toLowerCase() === cleanSource.toLowerCase() &&
+          i.amount === amount &&
+          i.date === cleanDate
+      );
+      if (duplicate) {
+        setFormError('این درآمد با همین منبع، مبلغ و تاریخ قبلاً ثبت شده است.');
+        return;
+      }
+    }
     onSaveIncome({
       id: editingIncome ? editingIncome.id : generateId('inc'),
-      source: incSource.trim(),
+      source: cleanSource,
       amount,
-      date: incDate || today,
+      date: cleanDate,
       description: incDesc.trim(),
     });
+    setFormError(null);
     setShowForm(false);
     setEditingIncome(null);
   };
 
   const submitFixed = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = Number(fixAmount);
-    if (!fixTitle.trim() || !amount || amount <= 0) return;
+    const cleanTitle = fixTitle.trim();
+    const amount = Math.round(Number(fixAmount));
+    const parsedDay = Number(fixDueDay);
+    if (!cleanTitle) {
+      setFormError('لطفاً عنوان تعهد ثابت یا قسط را وارد کنید.');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setFormError('مبلغ تعهد باید عددی مثبت و بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (!Number.isFinite(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+      setFormError('روز سررسید باید بین ۱ تا ۳۱ باشد.');
+      return;
+    }
+    const cleanDueDay = Math.round(parsedDay);
+    if (!editingFixed) {
+      const duplicate = fixedCommitments.some(
+        (f) =>
+          f.title.trim().toLowerCase() === cleanTitle.toLowerCase() &&
+          f.dueDay === cleanDueDay
+      );
+      if (duplicate) {
+        setFormError('این تعهد ثابت با همین عنوان و روز سررسید قبلاً ثبت شده است.');
+        return;
+      }
+    }
     onSaveFixed({
       id: editingFixed ? editingFixed.id : generateId('fix'),
-      title: fixTitle.trim(),
+      title: cleanTitle,
       amount,
-      dueDay: Math.max(1, Math.min(31, Number(fixDueDay) || 1)),
+      dueDay: cleanDueDay,
       category: fixCategory,
       status: fixStatus,
       lastPaidDate: fixStatus === 'paid' ? today : undefined,
       notes: fixNotes.trim() || undefined,
     });
+    setFormError(null);
     setShowForm(false);
     setEditingFixed(null);
   };
 
   const submitVariable = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = Number(varAmount);
-    if (!varTitle.trim() || !amount || amount <= 0) return;
+    const cleanTitle = varTitle.trim();
+    const amount = Math.round(Number(varAmount));
+    const cleanDate = varDate.trim() || today;
+    if (!cleanTitle) {
+      setFormError('لطفاً عنوان هزینه را وارد کنید.');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setFormError('مبلغ هزینه باید عددی مثبت و بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (!isValidISODate(cleanDate)) {
+      setFormError('تاریخ انتخاب‌شده برای هزینه معتبر نیست.');
+      return;
+    }
+    if (!editingVar) {
+      const duplicate = variableExpenses.some(
+        (exp) =>
+          exp.title.trim().toLowerCase() === cleanTitle.toLowerCase() &&
+          exp.amount === amount &&
+          exp.date === cleanDate &&
+          exp.category === varCategory
+      );
+      if (duplicate) {
+        setFormError('این هزینه با همین عنوان، مبلغ و تاریخ قبلاً ثبت شده است.');
+        return;
+      }
+    }
     onSaveVariable({
       id: editingVar ? editingVar.id : generateId('exp'),
-      title: varTitle.trim(),
+      title: cleanTitle,
       amount,
-      date: varDate || today,
+      date: cleanDate,
       category: varCategory,
       necessity: varNecessity,
       description: varDesc.trim() || undefined,
     });
+    setFormError(null);
     setShowForm(false);
     setEditingVar(null);
   };
@@ -413,12 +498,24 @@ export const FinanceManager: React.FC<FinanceManagerProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                setFormError(null);
+                setShowForm(false);
+              }}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {formError}
+            </div>
+          )}
 
           {subTab === 'income' && (
             <form onSubmit={submitIncome} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">

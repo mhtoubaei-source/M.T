@@ -13,6 +13,7 @@ interface ChunkErrorBoundaryProps {
 interface ChunkErrorBoundaryState {
   hasError: boolean;
   errorMessage: string;
+  offlineNotice: boolean;
 }
 
 export class ChunkErrorBoundary extends React.Component<
@@ -21,12 +22,12 @@ export class ChunkErrorBoundary extends React.Component<
 > {
   constructor(props: ChunkErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, errorMessage: '' };
+    this.state = { hasError: false, errorMessage: '', offlineNotice: false };
   }
 
   static getDerivedStateFromError(error: unknown): ChunkErrorBoundaryState {
     const msg = error instanceof Error ? error.message : String(error ?? 'خطای ناشناخته');
-    return { hasError: true, errorMessage: msg };
+    return { hasError: true, errorMessage: msg, offlineNotice: false };
   }
 
   componentDidCatch(error: unknown, errorInfo: React.ErrorInfo): void {
@@ -40,16 +41,20 @@ export class ChunkErrorBoundary extends React.Component<
 
   componentDidUpdate(prevProps: ChunkErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, errorMessage: '' });
+      this.setState({ hasError: false, errorMessage: '', offlineNotice: false });
     }
   }
 
   private handleRetry = (): void => {
-    this.setState({ hasError: false, errorMessage: '' });
+    this.setState({ hasError: false, errorMessage: '', offlineNotice: false });
     this.props.onRetry?.();
   };
 
   private handleReload = (): void => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.setState({ offlineNotice: true });
+      return;
+    }
     if (this.props.onHardReload) {
       this.props.onHardReload();
       return;
@@ -79,6 +84,11 @@ export class ChunkErrorBoundary extends React.Component<
               <p className="mt-1 text-xs leading-6 text-slate-600 dark:text-slate-300">
                 بارگذاری ماژول بخش با مشکل مواجه شد. داده‌های شما در حافظه محلی سالم هستند و سایر بخش‌های برنامه بدون اختلال کار می‌کنند.
               </p>
+              {this.state.offlineNotice && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+                  در حالت آفلاین بارگذاری مجدد کامل انجام نمی‌شود؛ پس از اتصال به اینترنت دوباره تلاش کنید یا به سایر بخش‌های ذخیره‌شده بروید.
+                </p>
+              )}
               {this.state.errorMessage && (
                 <p
                   dir="ltr"

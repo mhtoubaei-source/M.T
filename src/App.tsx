@@ -35,11 +35,13 @@ import {
 import {
   getNextDefaultTimeSlot,
   getTodayISO,
+  isValidISODate,
   timeToMinutes,
 } from './utils/dateUtils';
 import { generateId } from './utils/formatters';
 import {
   checkForSWUpdate,
+  clearChunkLoadError,
   subscribeSWState,
 } from './utils/swBridge';
 
@@ -136,13 +138,17 @@ function TabLoadingFallback() {
   );
 }
 
-function getInitialTabFromLocation(): NavTab {
-  if (typeof window === 'undefined') return 'overview';
-  const slug = window.location?.pathname?.replace(/^\/+|\/+$/g, '').toLowerCase() ?? '';
-  if (slug && slug in TAB_TITLES) {
+export function resolveTabFromSlug(rawPathname: string): NavTab {
+  const slug = rawPathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (slug && Object.prototype.hasOwnProperty.call(TAB_TITLES, slug)) {
     return slug as NavTab;
   }
   return 'overview';
+}
+
+function getInitialTabFromLocation(): NavTab {
+  if (typeof window === 'undefined') return 'overview';
+  return resolveTabFromSlug(window.location?.pathname ?? '');
 }
 
 export default function App() {
@@ -163,9 +169,11 @@ export default function App() {
     return null;
   });
   const [swUpdateHandler, setSwUpdateHandler] = useState<(() => Promise<void>) | null>(null);
+  const [chunkLoadError, setChunkLoadErrorState] = useState<string | null>(null);
   const [lazyRetryNonce, setLazyRetryNonce] = useState(0);
   const lazyViews = useMemo(() => createLazyViews(), [lazyRetryNonce]);
   const handleRetryLazyChunk = useCallback(() => {
+    clearChunkLoadError();
     void checkForSWUpdate();
     setLazyRetryNonce((n) => n + 1);
   }, []);
@@ -191,7 +199,7 @@ export default function App() {
     }
   }, [db]);
 
-  // Subscribe to Service Worker update availability (replays any update queued before mount)
+  // Subscribe to Service Worker update availability & preload error state
   useEffect(() => {
     return subscribeSWState((snapshot) => {
       if (snapshot.needRefresh && snapshot.applyUpdate) {
@@ -199,6 +207,7 @@ export default function App() {
       } else {
         setSwUpdateHandler(null);
       }
+      setChunkLoadErrorState(snapshot.chunkLoadError);
     });
   }, []);
 
@@ -311,6 +320,12 @@ export default function App() {
     (task: TaskItem) => {
       const today = getTodayISO();
       updateDb((prev) => {
+        const alreadyScheduledToday = prev.blocks.some(
+          (b) => b.date === today && !b.isUnplanned && b.linkedTaskId === task.id
+        );
+        if (alreadyScheduledToday) {
+          return prev;
+        }
         const todayPlanned = prev.blocks
           .filter((b) => b.date === today && !b.isUnplanned)
           .sort(
@@ -382,7 +397,7 @@ export default function App() {
   );
 
   const handleOpenMonitorForDate = useCallback((isoDate: string) => {
-    setMonitorDate(isoDate);
+    setMonitorDate(isValidISODate(isoDate) ? isoDate : getTodayISO());
     setActiveTab('monitor');
   }, []);
 
@@ -603,12 +618,39 @@ export default function App() {
             </div>
           )}
 
+          {chunkLoadError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              <span>{chunkLoadError}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRetryLazyChunk}
+                  className="rounded-lg bg-[var(--app-accent)] px-2.5 py-1 text-[11px] font-bold text-white"
+                >
+                  تلاش مجدد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearChunkLoadError()}
+                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                >
+                  بستن
+                </button>
+              </div>
+            </div>
+          )}
+
           {swUpdateHandler && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs font-medium text-violet-950 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-200">
               <span>نسخه جدید نظم‌یار آماده اعمال است.</span>
               <button
                 type="button"
-                onClick={() => swUpdateHandler()}
+                onClick={() => {
+                  void swUpdateHandler();
+                }}
                 className="rounded-lg bg-[var(--app-accent)] px-3 py-1 text-[11px] font-bold text-white"
               >
                 به‌روزرسانی برنامه

@@ -11,6 +11,7 @@ import {
   getJalaliMonthDays,
   getJalaliParts,
   getTodayISO,
+  isValidISODate,
   PERSIAN_MONTH_NAMES,
   PERSIAN_WEEKDAYS,
 } from '../utils/dateUtils';
@@ -84,6 +85,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = React.mem
     const focusAccum = new Map<string, { sum: number; n: number }>();
 
     db.blocks.forEach((b) => {
+      if (!isValidISODate(b.date)) return;
       const st = ensure(b.date);
       if (b.state === 'done') {
         st.doneCount += 1;
@@ -102,6 +104,7 @@ export const HeatmapCalendarView: React.FC<HeatmapCalendarViewProps> = React.mem
     });
 
     db.variableExpenses.forEach((e) => {
+      if (!isValidISODate(e.date)) return;
       const st = ensure(e.date);
       st.expenseTotal += e.amount;
     });

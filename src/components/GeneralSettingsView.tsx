@@ -85,8 +85,19 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setFeedback({
+        type: 'error',
+        text: 'حجم فایل انتخاب‌شده بیش از حد مجاز (۱۰ مگابایت) است.',
+      });
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      setFeedback({ type: 'error', text: 'خواندن فایل پشتیبان با خطا مواجه شد.' });
+    };
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
       const imported = parseImportedDatabase(content);
@@ -98,7 +109,6 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
       setFeedback({ type: 'success', text: 'پشتیبان JSON با موفقیت بازیابی شد.' });
     };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   return (

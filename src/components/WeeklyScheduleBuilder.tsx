@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,13 +17,15 @@ import {
 import { DailyBlock, DomainCategory, NavTab } from '../types';
 import {
   addDaysISO,
-  computeDurationMinutes,
   formatJalaliShort,
   getNextDefaultTimeSlot,
   getPersianWeekDays,
   getPersianWeekStartISO,
   getTodayISO,
+  hasDuplicatePlannedBlock,
   timeToMinutes,
+  TimeRangeValidationResult,
+  validateTimeRange,
 } from '../utils/dateUtils';
 import { formatMinutesToPersian, generateId } from '../utils/formatters';
 
@@ -41,6 +43,15 @@ const HOURS_0_TO_23 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2,
 const HOURS_0_TO_24 = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
+export type ScheduleTimeValidationResult = TimeRangeValidationResult;
+
+export function validateScheduleTimeRange(
+  startTime: string,
+  endTime: string
+): ScheduleTimeValidationResult {
+  return validateTimeRange(startTime, endTime);
+}
+
 interface TimeRangeSelectProps {
   label: string;
   value: string;
@@ -55,30 +66,54 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({
   onChange,
 }) => {
   const [isKeyboardMode, setIsKeyboardMode] = useState(false);
-  const [textInput, setTextInput] = useState(value || '08:00');
-  const [inputError, setInputError] = useState<string | null>(null);
+  const [textInput, setTextInput] = useState(value ?? '08:00');
+  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
-    setTextInput(value || '08:00');
-    setInputError(null);
+    setTextInput(value ?? '');
   }, [value]);
 
+  const parsedInputMins = timeToMinutes(textInput, { allow24AsEnd });
+  const inputError =
+    isKeyboardMode &&
+    parsedInputMins === null &&
+    (touched || textInput.trim().length >= 4)
+      ? allow24AsEnd
+        ? 'بازه مجاز: 00:00 تا 24:00'
+        : 'بازه مجاز: 00:00 تا 23:59'
+      : null;
+
+  const handleTextChange = (raw: string) => {
+    setTextInput(raw);
+    onChange(raw);
+  };
+
   const handleTextBlur = () => {
-    const mins = timeToMinutes(textInput, { allow24AsEnd });
+    setTouched(true);
+    const trimmed = textInput.trim();
+    const mins = timeToMinutes(trimmed, { allow24AsEnd });
     if (mins === null) {
-      setInputError(allow24AsEnd ? 'بازه مجاز: 00:00 تا 24:00' : 'بازه مجاز: 00:00 تا 23:59');
+      onChange(trimmed);
       return;
     }
-    setInputError(null);
-    const [h, m] = textInput.trim().split(':').map(Number);
-    onChange(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    const normalized = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    setTextInput(normalized);
+    onChange(normalized);
   };
 
   const hourList = allow24AsEnd ? HOURS_0_TO_24 : HOURS_0_TO_23;
-  const [hh, mm] = (value || '08:00').split(':');
-  const safeH = hourList.includes(hh) ? hh : '08';
+  const isParentValid = timeToMinutes(value, { allow24AsEnd }) !== null;
+  const [hh, mm] = (value || '').split(':');
+  const safeH = isParentValid && hourList.includes(hh) ? hh : '08';
   const is24Hour = allow24AsEnd && safeH === '24';
-  const safeM = is24Hour ? '00' : MINUTES_STEP.includes(mm) ? mm : '00';
+  const minuteOptions = useMemo(() => {
+    if (is24Hour) return ['00'];
+    if (isParentValid && /^\d{2}$/.test(mm ?? '') && !MINUTES_STEP.includes(mm)) {
+      return [...MINUTES_STEP, mm].sort();
+    }
+    return MINUTES_STEP;
+  }, [is24Hour, isParentValid, mm]);
+  const safeM = is24Hour ? '00' : minuteOptions.includes(mm) ? mm : '00';
 
   return (
     <div>
@@ -89,8 +124,12 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({
         <button
           type="button"
           onClick={() => {
-            setIsKeyboardMode(!isKeyboardMode);
-            setInputError(null);
+            const nextMode = !isKeyboardMode;
+            setIsKeyboardMode(nextMode);
+            setTouched(false);
+            if (!nextMode && !isParentValid) {
+              onChange(`${safeH}:${safeM}`);
+            }
           }}
           className="text-[10px] font-medium text-[var(--app-accent)] hover:underline"
         >
@@ -103,10 +142,7 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({
           <input
             type="text"
             value={textInput}
-            onChange={(e) => {
-              setTextInput(e.target.value);
-              if (inputError) setInputError(null);
-            }}
+            onChange={(e) => handleTextChange(e.target.value)}
             onBlur={handleTextBlur}
             placeholder={allow24AsEnd ? '00:00 تا 24:00' : '00:00 تا 23:59'}
             className={`mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums focus:outline-none dark:bg-[#0F172A] dark:text-white ${
@@ -146,7 +182,7 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({
             aria-label={`${label} - دقیقه`}
             className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none disabled:opacity-60 dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
           >
-            {(is24Hour ? ['00'] : MINUTES_STEP).map((m) => (
+            {minuteOptions.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
@@ -312,7 +348,32 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   const [targetMinutes, setTargetMinutes] = useState(60);
   const [deliverableNote, setDeliverableNote] = useState('');
   const [isDistinctive, setIsDistinctive] = useState(false);
-  const [justAddedNotice, setJustAddedNotice] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = useCallback((type: 'success' | 'error', text: string) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setFormNotice({ type, text });
+    if (type === 'success') {
+      noticeTimerRef.current = setTimeout(() => {
+        setFormNotice(null);
+        noticeTimerRef.current = null;
+      }, 4000);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const domainMap = useMemo(
     () => new Map(domains.map((d) => [d.id, d.name])),
@@ -382,40 +443,40 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   };
 
   const handleStartTimeChange = (nextStart: string) => {
-    const startM = timeToMinutes(nextStart, { allow24AsEnd: false });
-    if (startM === null) {
-      setJustAddedNotice('ساعت شروع باید بین 00:00 تا 23:59 باشد (24:00 فقط برای ساعت پایان مجاز است).');
+    setStartTime(nextStart);
+    const validation = validateScheduleTimeRange(nextStart, endTime);
+    if (!validation.valid) {
+      if (validation.error) {
+        showNotice('error', validation.error);
+      }
       return;
     }
-    setStartTime(nextStart);
-    const endM = timeToMinutes(endTime, { allow24AsEnd: true });
-    if (endM === null || endM <= startM) {
-      const nextSlot = getNextDefaultTimeSlot(nextStart, targetMinutes || 60);
-      setEndTime(nextSlot.endTime);
-      setTargetMinutes(nextSlot.duration);
-    } else {
-      const dur = computeDurationMinutes(nextStart, endTime);
-      if (dur !== null) setTargetMinutes(dur);
+    if (validation.durationMinutes !== null) {
+      setTargetMinutes(validation.durationMinutes);
     }
+    setFormNotice((prev) => (prev?.type === 'error' ? null : prev));
   };
 
   const handleEndTimeChange = (nextEnd: string) => {
-    const endM = timeToMinutes(nextEnd, { allow24AsEnd: true });
-    if (endM === null) {
-      setJustAddedNotice('ساعت پایان باید بین 00:00 تا 24:00 باشد.');
+    setEndTime(nextEnd);
+    const validation = validateScheduleTimeRange(startTime, nextEnd);
+    if (!validation.valid) {
+      if (validation.error) {
+        showNotice('error', validation.error);
+      }
       return;
     }
-    setEndTime(nextEnd);
-    const dur = computeDurationMinutes(startTime, nextEnd);
-    if (dur !== null) {
-      setTargetMinutes(dur);
+    if (validation.durationMinutes !== null) {
+      setTargetMinutes(validation.durationMinutes);
     }
+    setFormNotice((prev) => (prev?.type === 'error' ? null : prev));
   };
 
   const handlePrefillForDay = (iso: string) => {
     setActiveTimelineISO(iso);
     setEditingBlock(null);
     setSelectedDates([iso]);
+    setFormNotice((prev) => (prev?.type === 'error' ? null : prev));
     const existing = weekBlocksByDate.get(iso) ?? [];
     if (existing.length > 0) {
       const last = existing[existing.length - 1];
@@ -427,7 +488,16 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   };
 
   const handleTimelineHourClick = (hhmm: string) => {
-    handleStartTimeChange(hhmm);
+    const startM = timeToMinutes(hhmm, { allow24AsEnd: false });
+    if (startM === null) {
+      handleStartTimeChange(hhmm);
+      return;
+    }
+    const nextSlot = getNextDefaultTimeSlot(hhmm, targetMinutes || 60);
+    setStartTime(nextSlot.startTime);
+    setEndTime(nextSlot.endTime);
+    setTargetMinutes(nextSlot.duration);
+    setFormNotice((prev) => (prev?.type === 'error' ? null : prev));
   };
 
   const handleEditExisting = (block: DailyBlock) => {
@@ -436,11 +506,19 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     setDomainId(block.domainId);
     setSelectedDates([block.date]);
     setActiveTimelineISO(block.date);
-    setStartTime(block.startTime || '08:00');
-    setEndTime(block.endTime || '09:00');
+    const nextStart = block.startTime || '08:00';
+    const nextEnd = block.endTime || '09:00';
+    setStartTime(nextStart);
+    setEndTime(nextEnd);
     setTargetMinutes(block.targetMinutes);
     setDeliverableNote(block.deliverableNote ?? '');
     setIsDistinctive(Boolean(block.isDistinctive));
+    const validation = validateScheduleTimeRange(nextStart, nextEnd);
+    if (!validation.valid && validation.error) {
+      showNotice('error', validation.error);
+    } else {
+      setFormNotice(null);
+    }
   };
 
   const handleCancelEdit = () => {
@@ -448,27 +526,45 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     setTitle('');
     setDeliverableNote('');
     setIsDistinctive(false);
+    setFormNotice(null);
     setSelectedDates(weekDays.map((d) => d.iso));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    const computedDuration = computeDurationMinutes(startTime, endTime);
-    if (computedDuration === null) {
-      setJustAddedNotice('ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.');
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      showNotice('error', 'لطفاً عنوان برنامه را وارد کنید.');
       return;
     }
-    const duration = Math.max(5, Number(targetMinutes) || computedDuration);
+    const validation = validateScheduleTimeRange(startTime, endTime);
+    if (!validation.valid || validation.durationMinutes === null) {
+      showNotice(
+        'error',
+        validation.error ?? 'ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.'
+      );
+      return;
+    }
+    const resolvedDomainId = domainMap.has(domainId)
+      ? domainId
+      : domains[0]?.id ?? 'academic';
+    const validStart = validation.normalizedStart;
+    const validEnd = validation.normalizedEnd;
+    const computedDuration = validation.durationMinutes;
+    const numericTarget = Number(targetMinutes);
+    const duration = Math.max(
+      5,
+      Number.isFinite(numericTarget) && numericTarget > 0 ? numericTarget : computedDuration
+    );
 
     if (editingBlock) {
       onSaveBlock({
         ...editingBlock,
-        title: title.trim(),
-        domainId,
+        title: cleanTitle,
+        domainId: resolvedDomainId,
         date: selectedDates[0] ?? editingBlock.date,
-        startTime,
-        endTime,
+        startTime: validStart,
+        endTime: validEnd,
         targetMinutes: duration,
         deliverableNote: deliverableNote.trim() || undefined,
         isDistinctive,
@@ -477,16 +573,28 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
       setTitle('');
       setDeliverableNote('');
       setIsDistinctive(false);
-      setJustAddedNotice('تغییرات برنامه با موفقیت ذخیره شد.');
+      showNotice('success', 'تغییرات برنامه با موفقیت ذخیره شد.');
     } else {
       const datesToCreate = selectedDates.length > 0 ? selectedDates : [weekStart];
-      const created: DailyBlock[] = datesToCreate.map((d) => ({
+      const nonDuplicateDates = datesToCreate.filter(
+        (d) => !hasDuplicatePlannedBlock(blocks, d, validStart, validEnd, cleanTitle)
+      );
+
+      if (nonDuplicateDates.length === 0) {
+        showNotice(
+          'error',
+          'این برنامه دقیقاً در همین روزها و بازه زمانی قبلاً ثبت شده است (جلوگیری از ثبت تکراری).'
+        );
+        return;
+      }
+
+      const created: DailyBlock[] = nonDuplicateDates.map((d) => ({
         id: generateId('blk'),
         date: d,
-        title: title.trim(),
-        domainId,
-        startTime,
-        endTime,
+        title: cleanTitle,
+        domainId: resolvedDomainId,
+        startTime: validStart,
+        endTime: validEnd,
         targetMinutes: duration,
         isUnplanned: false,
         deliverableNote: deliverableNote.trim() || undefined,
@@ -495,18 +603,21 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
       }));
       onSaveBlocksBatch(created);
 
-      const nextSlot = getNextDefaultTimeSlot(endTime, duration);
+      const skippedCount = datesToCreate.length - nonDuplicateDates.length;
+      const nextSlot = getNextDefaultTimeSlot(validEnd, duration);
       setStartTime(nextSlot.startTime);
       setEndTime(nextSlot.endTime);
       setTargetMinutes(nextSlot.duration);
       setTitle('');
       setDeliverableNote('');
       setIsDistinctive(false);
-      setJustAddedNotice(
-        `«${created[0].title}» ثبت شد · ساعت بعدی روی ${nextSlot.startTime} تا ${nextSlot.endTime} آماده است.`
+      showNotice(
+        'success',
+        skippedCount > 0
+          ? `«${created[0].title}» در ${created.length.toLocaleString('fa-IR')} روز ثبت شد (${skippedCount.toLocaleString('fa-IR')} روز تکراری رد شد).`
+          : `«${created[0].title}» ثبت شد · ساعت بعدی روی ${nextSlot.startTime} تا ${nextSlot.endTime} آماده است.`
       );
     }
-    setTimeout(() => setJustAddedNotice(null), 4000);
   };
 
   const overlapIds = useMemo(() => {
@@ -639,9 +750,16 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
           </div>
         </div>
 
-        {justAddedNotice && (
-          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
-            {justAddedNotice}
+        {formNotice && (
+          <div
+            role={formNotice.type === 'error' ? 'alert' : 'status'}
+            className={`mt-3 rounded-lg border px-3.5 py-2 text-xs font-medium ${
+              formNotice.type === 'error'
+                ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+            }`}
+          >
+            {formNotice.text}
           </div>
         )}
 

@@ -22,12 +22,14 @@ import {
   getPersianWeekStartISO,
   getTodayISO,
   isDateInRange,
+  isValidISODate,
   timeToMinutes,
 } from '../utils/dateUtils';
 import {
   exportBlocksCSV,
   exportFinanceCSV,
 } from '../utils/exportUtils';
+import { computePerformanceKPIs } from '../utils/performanceAnalytics';
 
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import {
@@ -90,6 +92,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
     () => db.blocks.filter((b) => isDateInRange(b.date, timeframe, referenceDate)),
     [db.blocks, timeframe, referenceDate]
   );
+  const performanceKPIs = useMemo(() => computePerformanceKPIs(rangeBlocks), [rangeBlocks]);
   const doneBlocks = useMemo(
     () =>
       rangeBlocks
@@ -413,7 +416,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
           <input
             type="date"
             value={referenceDate}
-            onChange={(e) => e.target.value && setReferenceDate(e.target.value)}
+            onChange={(e) => isValidISODate(e.target.value) && setReferenceDate(e.target.value)}
             className="rounded-full border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-medium text-slate-800 focus:outline-none dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-200"
             aria-label="تاریخ مبنا برای بازه گزارش"
           />

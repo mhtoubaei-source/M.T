@@ -64,6 +64,8 @@ export interface TaskItem {
   createdAt: string;
 }
 
+export type ExecutionOutcome = 'done' | 'incomplete' | 'missed' | 'replaced';
+
 export interface DailyBlock {
   id: string;
   date: string; // YYYY-MM-DD
@@ -82,6 +84,13 @@ export interface DailyBlock {
   missReasonText?: string;
   resolvedAt?: string;
   isDistinctive?: boolean;
+  // Enhanced Performance & Actual Execution Tracking
+  outcome?: ExecutionOutcome;
+  actualTitle?: string;
+  actualStartTime?: string; // HH:MM
+  actualEndTime?: string; // HH:MM
+  replacementBlockId?: string;
+  rescheduleCandidate?: boolean;
 }
 
 export interface IncomeEntry {

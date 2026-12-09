@@ -33,10 +33,31 @@ export function getTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+const STRICT_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function isValidISODate(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  const match = STRICT_ISO_DATE_RE.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === day
+  );
+}
+
 export function addDaysISO(isoDate: string, deltaDays: number): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
+  const safeBase = isValidISODate(isoDate) ? isoDate.trim() : getTodayISO();
+  const safeDelta = Number.isFinite(deltaDays) ? Math.trunc(deltaDays) : 0;
+  const [y, m, d] = safeBase.split('-').map(Number);
   const date = new Date(y, m - 1, d);
-  date.setDate(date.getDate() + deltaDays);
+  date.setDate(date.getDate() + safeDelta);
   const ny = date.getFullYear();
   const nm = String(date.getMonth() + 1).padStart(2, '0');
   const nd = String(date.getDate()).padStart(2, '0');
@@ -44,8 +65,9 @@ export function addDaysISO(isoDate: string, deltaDays: number): string {
 }
 
 export function parseISODateLocal(isoDate: string): Date {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  return new Date(y || 2026, (m || 1) - 1, d || 1);
+  const safeBase = isValidISODate(isoDate) ? isoDate.trim() : getTodayISO();
+  const [y, m, d] = safeBase.split('-').map(Number);
+  return new Date(y, m - 1, d);
 }
 
 export interface JalaliParts {
@@ -307,17 +329,18 @@ export function isDateInRange(
   timeframe: ReportTimeframe,
   referenceISO: string
 ): boolean {
-  if (!isoDate) return false;
+  if (!isValidISODate(isoDate)) return false;
+  const safeRef = isValidISODate(referenceISO) ? referenceISO : getTodayISO();
   if (timeframe === 'daily') {
-    return isoDate === referenceISO;
+    return isoDate === safeRef;
   }
   if (timeframe === 'weekly') {
-    const start = getPersianWeekStartISO(referenceISO);
+    const start = getPersianWeekStartISO(safeRef);
     const end = addDaysISO(start, 6);
     return isoDate >= start && isoDate <= end;
   }
   const target = getJalaliParts(isoDate);
-  const ref = getJalaliParts(referenceISO);
+  const ref = getJalaliParts(safeRef);
   if (timeframe === 'monthly') {
     return target.year === ref.year && target.month === ref.month;
   }
@@ -427,6 +450,106 @@ export function computeDurationMinutes(
   if (startM === null || endM === null) return null;
   const diff = endM - startM;
   return diff > 0 ? diff : null;
+}
+
+export interface TimeRangeValidationResult {
+  valid: boolean;
+  startMinutes: number | null;
+  endMinutes: number | null;
+  durationMinutes: number | null;
+  normalizedStart: string;
+  normalizedEnd: string;
+  error: string | null;
+}
+
+export function normalizeHHMM(raw: string, allow24AsEnd = false): string {
+  const trimmed = (raw ?? '').trim();
+  const mins = timeToMinutes(trimmed, { allow24AsEnd });
+  if (mins === null) return trimmed;
+  return minutesTo24hTime(mins, { allow24AsEnd }) ?? trimmed;
+}
+
+export function validateTimeRange(
+  startTime: string,
+  endTime: string
+): TimeRangeValidationResult {
+  const trimmedStart = (startTime ?? '').trim();
+  const trimmedEnd = (endTime ?? '').trim();
+  const startMinutes = timeToMinutes(trimmedStart, { allow24AsEnd: false });
+  const endMinutes = timeToMinutes(trimmedEnd, { allow24AsEnd: true });
+
+  if (startMinutes === null) {
+    return {
+      valid: false,
+      startMinutes: null,
+      endMinutes,
+      durationMinutes: null,
+      normalizedStart: trimmedStart,
+      normalizedEnd: endMinutes !== null ? normalizeHHMM(trimmedEnd, true) : trimmedEnd,
+      error:
+        'ساعت شروع نامعتبر است؛ بازه مجاز 00:00 تا 23:59 است (24:00 فقط برای ساعت پایان مجاز است).',
+    };
+  }
+
+  if (endMinutes === null) {
+    return {
+      valid: false,
+      startMinutes,
+      endMinutes: null,
+      durationMinutes: null,
+      normalizedStart: normalizeHHMM(trimmedStart, false),
+      normalizedEnd: trimmedEnd,
+      error:
+        'ساعت پایان نامعتبر است؛ بازه مجاز 00:00 تا 24:00 است (مقادیر مانند 24:59 یا 25:00 مجاز نیستند).',
+    };
+  }
+
+  if (endMinutes <= startMinutes) {
+    return {
+      valid: false,
+      startMinutes,
+      endMinutes,
+      durationMinutes: null,
+      normalizedStart: normalizeHHMM(trimmedStart, false),
+      normalizedEnd: normalizeHHMM(trimmedEnd, true),
+      error: 'ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.',
+    };
+  }
+
+  return {
+    valid: true,
+    startMinutes,
+    endMinutes,
+    durationMinutes: endMinutes - startMinutes,
+    normalizedStart: normalizeHHMM(trimmedStart, false),
+    normalizedEnd: normalizeHHMM(trimmedEnd, true),
+    error: null,
+  };
+}
+
+export function hasDuplicatePlannedBlock(
+  blocks: ReadonlyArray<{
+    date: string;
+    startTime: string;
+    endTime: string;
+    title: string;
+    isUnplanned?: boolean;
+  }>,
+  date: string,
+  startTime: string,
+  endTime: string,
+  title: string
+): boolean {
+  const normalizedTitle = title.trim().toLowerCase();
+  if (!normalizedTitle) return false;
+  return blocks.some(
+    (b) =>
+      !b.isUnplanned &&
+      b.date === date &&
+      b.startTime === startTime &&
+      b.endTime === endTime &&
+      b.title.trim().toLowerCase() === normalizedTitle
+  );
 }
 
 export function getNextDefaultTimeSlot(

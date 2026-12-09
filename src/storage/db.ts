@@ -1,27 +1,35 @@
 import { createEmptyDatabase, createSampleDatabase, DEFAULT_DOMAINS } from '../data/mockData';
+import { isValidISODate } from '../utils/dateUtils';
 import {
+  AccentChoice,
   AppDatabase,
   AppSettings,
   CardThrowState,
   CommitmentStatus,
   DailyBlock,
   DEFAULT_APP_SETTINGS,
+  DensityChoice,
   DomainCategory,
   ExpenseNecessity,
   FixedCommitment,
+  FontChoice,
   IncomeEntry,
+  LayoutModeChoice,
   TaskItem,
   TaskPriority,
   TaskStatus,
+  TextSizeChoice,
   VariableExpense,
 } from '../types';
+
+export { isValidISODate };
 
 export const STORAGE_KEY = 'nazmyar_app_db_v1';
 export const CORRUPTED_BACKUP_KEY = 'nazmyar_corrupted_backup_v1';
 export const MIGRATION_BACKUP_KEY = 'nazmyar_migration_backup_v1';
 export const NEWER_VERSION_BACKUP_KEY = 'nazmyar_newer_version_backup_v1';
 export const SETTINGS_KEY = 'nazmyar_settings_v1';
-export const CURRENT_DB_VERSION = 2;
+export const CURRENT_DB_VERSION = 3;
 
 export interface SaveResult {
   ok: boolean;
@@ -66,8 +74,12 @@ const VALID_TASK_STATUSES = new Set<TaskStatus>(['pending', 'in_progress', 'comp
 const VALID_CARD_STATES = new Set<CardThrowState>(['pending', 'done', 'missed']);
 const VALID_EXPENSE_NECESSITY = new Set<ExpenseNecessity>(['essential', 'discretionary']);
 const VALID_COMMITMENT_STATUS = new Set<CommitmentStatus>(['paid', 'pending']);
+const VALID_FONT_CHOICES = new Set<FontChoice>(['vazirmatn', 'ibm_plex', 'noto_naskh', 'system']);
+const VALID_TEXT_SIZES = new Set<TextSizeChoice>(['small', 'medium', 'large']);
+const VALID_DENSITIES = new Set<DensityChoice>(['compact', 'standard', 'relaxed']);
+const VALID_ACCENTS = new Set<AccentChoice>(['violet', 'blue', 'emerald', 'indigo', 'amber']);
+const VALID_LAYOUT_MODES = new Set<LayoutModeChoice>(['auto', 'compact', 'wide']);
 
-const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // Standard 24-hour clock strictly 00:00 .. 23:59 (24:00 and 24:59 are NOT accepted as regular times)
 const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
@@ -90,23 +102,6 @@ function cleanNumber(val: unknown, fallback: number, min: number, max: number): 
   const num = typeof val === 'number' ? val : Number(val);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(min, Math.min(max, num));
-}
-
-export function isValidISODate(val: unknown): boolean {
-  if (typeof val !== 'string') return false;
-  const trimmed = val.trim();
-  const match = ISO_DATE_RE.exec(trimmed);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const utc = new Date(Date.UTC(year, month - 1, day));
-  return (
-    utc.getUTCFullYear() === year &&
-    utc.getUTCMonth() === month - 1 &&
-    utc.getUTCDate() === day
-  );
 }
 
 export function cleanISODate(val: unknown): string {
@@ -205,6 +200,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار فهرست حوزه‌ها نامعتبر بود.');
   }
   const domains: DomainCategory[] = [];
+  const seenDomainIds = new Set<string>();
   for (const item of rawDomains) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -216,6 +212,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenDomainIds.has(id)) {
+      warnings.push(`شناسه تکراری حوزه «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenDomainIds.add(id);
     const color = VALID_DOMAIN_COLORS.has(item.color as DomainCategory['color'])
       ? (item.color as DomainCategory['color'])
       : 'slate';
@@ -239,6 +240,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار فهرست وظایف نامعتبر بود.');
   }
   const tasks: TaskItem[] = [];
+  const seenTaskIds = new Set<string>();
   for (const item of rawTasks) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -250,6 +252,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenTaskIds.has(id)) {
+      warnings.push(`شناسه تکراری وظیفه «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenTaskIds.add(id);
     tasks.push({
       id,
       title,
@@ -272,6 +279,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار فهرست برنامه‌های روزانه نامعتبر بود.');
   }
   const blocks: DailyBlock[] = [];
+  const seenBlockIds = new Set<string>();
   for (const item of rawBlocks) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -283,6 +291,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenBlockIds.has(id)) {
+      warnings.push(`شناسه تکراری برنامه «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenBlockIds.add(id);
 
     const state = VALID_CARD_STATES.has(item.state as CardThrowState)
       ? (item.state as CardThrowState)
@@ -295,6 +308,15 @@ export function sanitizeDatabaseDetailed(
     const focusScore =
       item.focusScore !== undefined && item.focusScore !== null
         ? Math.round(cleanNumber(item.focusScore, 3, 1, 5))
+        : undefined;
+
+    const outcomeVal = item.outcome;
+    const outcome =
+      outcomeVal === 'done' ||
+      outcomeVal === 'incomplete' ||
+      outcomeVal === 'missed' ||
+      outcomeVal === 'replaced'
+        ? (outcomeVal as DailyBlock['outcome'])
         : undefined;
 
     blocks.push({
@@ -319,6 +341,16 @@ export function sanitizeDatabaseDetailed(
       missReasonText: cleanOptionalString(item.missReasonText, 500),
       resolvedAt: cleanOptionalString(item.resolvedAt, 64),
       isDistinctive: Boolean(item.isDistinctive),
+      outcome,
+      actualTitle: cleanOptionalString(item.actualTitle, 200),
+      actualStartTime: item.actualStartTime
+        ? validateAndCleanTimeField(item.actualStartTime, `شروع واقعی «${title}»`, warnings, { allow24AsEnd: false })
+        : undefined,
+      actualEndTime: item.actualEndTime
+        ? validateAndCleanTimeField(item.actualEndTime, `پایان واقعی «${title}»`, warnings, { allow24AsEnd: true })
+        : undefined,
+      replacementBlockId: cleanOptionalString(item.replacementBlockId, 80),
+      rescheduleCandidate: Boolean(item.rescheduleCandidate),
     });
   }
 
@@ -327,6 +359,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار فهرست درآمدها نامعتبر بود.');
   }
   const incomes: IncomeEntry[] = [];
+  const seenIncomeIds = new Set<string>();
   for (const item of rawIncomes) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -338,6 +371,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenIncomeIds.has(id)) {
+      warnings.push(`شناسه تکراری درآمد «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenIncomeIds.add(id);
     incomes.push({
       id,
       source,
@@ -352,6 +390,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار تعهدات ثابت نامعتبر بود.');
   }
   const fixedCommitments: FixedCommitment[] = [];
+  const seenFixedIds = new Set<string>();
   for (const item of rawFixed) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -363,6 +402,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenFixedIds.has(id)) {
+      warnings.push(`شناسه تکراری تعهد ثابت «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenFixedIds.add(id);
     const lastPaidDate = item.lastPaidDate
       ? validateAndCleanDateField(item.lastPaidDate, `پرداخت «${title}»`, warnings)
       : undefined;
@@ -385,6 +429,7 @@ export function sanitizeDatabaseDetailed(
     warnings.push('ساختار هزینه‌های متغیر نامعتبر بود.');
   }
   const variableExpenses: VariableExpense[] = [];
+  const seenVariableIds = new Set<string>();
   for (const item of rawVariable) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -396,6 +441,11 @@ export function sanitizeDatabaseDetailed(
       droppedCount += 1;
       continue;
     }
+    if (seenVariableIds.has(id)) {
+      warnings.push(`شناسه تکراری هزینه متغیر «${id}» نادیده گرفته شد.`);
+      continue;
+    }
+    seenVariableIds.add(id);
     variableExpenses.push({
       id,
       title,
@@ -621,15 +671,25 @@ export function loadAppSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      fontFamily: parsed.fontFamily ?? DEFAULT_APP_SETTINGS.fontFamily,
-      textSize: parsed.textSize ?? DEFAULT_APP_SETTINGS.textSize,
-      density: parsed.density ?? DEFAULT_APP_SETTINGS.density,
-      accent: parsed.accent ?? DEFAULT_APP_SETTINGS.accent,
+      fontFamily: VALID_FONT_CHOICES.has(parsed.fontFamily as FontChoice)
+        ? (parsed.fontFamily as FontChoice)
+        : DEFAULT_APP_SETTINGS.fontFamily,
+      textSize: VALID_TEXT_SIZES.has(parsed.textSize as TextSizeChoice)
+        ? (parsed.textSize as TextSizeChoice)
+        : DEFAULT_APP_SETTINGS.textSize,
+      density: VALID_DENSITIES.has(parsed.density as DensityChoice)
+        ? (parsed.density as DensityChoice)
+        : DEFAULT_APP_SETTINGS.density,
+      accent: VALID_ACCENTS.has(parsed.accent as AccentChoice)
+        ? (parsed.accent as AccentChoice)
+        : DEFAULT_APP_SETTINGS.accent,
       activeIconColor:
         typeof parsed.activeIconColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(parsed.activeIconColor)
           ? parsed.activeIconColor
           : DEFAULT_APP_SETTINGS.activeIconColor,
-      layoutMode: parsed.layoutMode ?? DEFAULT_APP_SETTINGS.layoutMode,
+      layoutMode: VALID_LAYOUT_MODES.has(parsed.layoutMode as LayoutModeChoice)
+        ? (parsed.layoutMode as LayoutModeChoice)
+        : DEFAULT_APP_SETTINGS.layoutMode,
       customDurationPresets: Array.isArray(parsed.customDurationPresets)
         ? parsed.customDurationPresets.filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 720)
         : [],

@@ -10,12 +10,14 @@ function triggerDownload(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
-function escapeCsvCell(value: string | number | boolean | undefined | null): string {
+export function escapeCsvCell(value: string | number | boolean | undefined | null): string {
   let str = String(value ?? '');
-  if (typeof value === 'string' && /^[=+\t\r@]/.test(str)) {
+  if (typeof value === 'string' && /^[\s\u00A0]*[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {

@@ -3,7 +3,8 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import {
-  attemptStaleChunkRecovery,
+  checkForSWUpdate,
+  handleVitePreloadError,
   setSWOfflineReady,
   setSWRegistration,
   setSWRegistrationError,
@@ -13,10 +14,10 @@ import {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
-    const recovered = attemptStaleChunkRecovery();
-    if (!recovered) {
-      event.preventDefault();
-    }
+    handleVitePreloadError(event);
+  });
+  window.addEventListener('online', () => {
+    void checkForSWUpdate();
   });
 }
 

@@ -50,27 +50,44 @@ import {
   STORAGE_KEY,
 } from '../storage/db';
 import { createEmptyDatabase, createSampleDatabase } from '../data/mockData';
-import { parseImportedDatabase } from '../utils/exportUtils';
 import {
+  escapeCsvCell,
+  parseImportedDatabase,
+} from '../utils/exportUtils';
+import {
+  addDaysISO,
   computeDurationMinutes,
   formatJalaliMonthYear,
   getJalaliMonthDays,
   getJalaliParts,
   getNextDefaultTimeSlot,
+  hasDuplicatePlannedBlock,
+  isDateInRange,
   minutesTo24hTime,
+  parseISODateLocal,
   timeToMinutes,
+  validateTimeRange,
 } from '../utils/dateUtils';
+import { analyzeDatabaseOffline } from '../utils/assistantEngine';
 import {
   attemptStaleChunkRecovery,
+  checkForSWUpdate,
+  clearChunkLoadError,
+  handleVitePreloadError,
+  resetChunkRecoveryGuardsForTests,
   setSWUpdateAvailable,
   subscribeSWState,
+  triggerControlledReload,
 } from '../utils/swBridge';
 import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import App from '../App';
+import App, { resolveTabFromSlug } from '../App';
 import { OverviewDashboard } from '../components/OverviewDashboard';
 import { TasksManager } from '../components/TasksManager';
-import { WeeklyScheduleBuilder } from '../components/WeeklyScheduleBuilder';
+import {
+  validateScheduleTimeRange,
+  WeeklyScheduleBuilder,
+} from '../components/WeeklyScheduleBuilder';
 import { DailyPlannerBoard } from '../components/DailyPlannerBoard';
 import { SmartAssistantView } from '../components/SmartAssistantView';
 import { FinanceManager } from '../components/FinanceManager';
@@ -84,16 +101,10 @@ interface TestResult {
   detail: string;
 }
 
-const results: TestResult[] = [];
+const registeredTests: Array<{ name: string; fn: () => Promise<string | void> | string | void }> = [];
 
-function runTest(name: string, fn: () => string | void): void {
-  try {
-    const detail = fn() || 'OK';
-    results.push({ name, status: 'PASS', detail });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    results.push({ name, status: 'FAIL', detail: msg });
-  }
+function runTest(name: string, fn: () => Promise<string | void> | string | void): void {
+  registeredTests.push({ name, fn });
 }
 
 // 1. Time parsing, 24:00 end-only rule, minutesTo24hTime & cleanHHMM tests
@@ -464,8 +475,8 @@ runTest('ChunkErrorBoundary catches chunk failure, logs error, renders fallback,
   }
 });
 
-// 8. swBridge update replay & stale-chunk recovery loop guard
-runTest('swBridge replays queued SW update to late subscribers and guards against reload loops', () => {
+// 8. swBridge update replay, vite:preloadError handling & multi-layer reload-loop guard
+runTest('swBridge replays update, always calls preventDefault on vite:preloadError, and blocks reload loops even when sessionStorage fails', () => {
   let called = false;
   setSWUpdateAvailable(async () => {
     called = true;
@@ -473,23 +484,28 @@ runTest('swBridge replays queued SW update to late subscribers and guards agains
 
   let receivedNeedRefresh = false;
   let capturedApply: (() => Promise<void>) | null = null;
+  const swObserved: { chunkLoadError: string | null } = { chunkLoadError: null };
   const unsub = subscribeSWState((snap) => {
     receivedNeedRefresh = snap.needRefresh;
     capturedApply = snap.applyUpdate;
+    swObserved.chunkLoadError = snap.chunkLoadError;
   });
   assert.equal(receivedNeedRefresh, true);
   assert.ok(capturedApply);
-  unsub();
 
   const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const prevWin = (globalThis as Record<string, unknown>).window;
   let reloadCount = 0;
   const sess = new Map<string, string>();
+  memStore.clear();
+  memStore.set(STORAGE_KEY, '{"preserved":true}');
+
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: { onLine: false },
   });
   (globalThis as Record<string, unknown>).window = {
+    name: 'existing-tab-name',
     location: { reload: () => { reloadCount += 1; } },
     sessionStorage: {
       getItem: (k: string) => sess.get(k) ?? null,
@@ -497,26 +513,127 @@ runTest('swBridge replays queued SW update to late subscribers and guards agains
     },
   };
   try {
-    // Offline must NOT trigger reload recovery
-    assert.equal(attemptStaleChunkRecovery(), false);
-    assert.equal(reloadCount, 0);
+    resetChunkRecoveryGuardsForTests();
 
-    // Online allows at most 1 recovery within cooldown window
+    // 8a. Offline vite:preloadError: must call preventDefault(), NOT reload, and emit understandable error
+    let offlinePrevented = false;
+    const offlineRecovered = handleVitePreloadError({
+      preventDefault: () => {
+        offlinePrevented = true;
+      },
+    });
+    assert.equal(offlinePrevented, true);
+    assert.equal(offlineRecovered, false);
+    assert.equal(reloadCount, 0);
+    assert.ok(swObserved.chunkLoadError && swObserved.chunkLoadError.includes('آفلاین'));
+
+    // 8b. Online vite:preloadError: must STILL call preventDefault() and trigger single reload
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
       value: { onLine: true },
     });
+    let onlinePrevented = false;
+    const onlineRecovered = handleVitePreloadError({
+      preventDefault: () => {
+        onlinePrevented = true;
+      },
+    });
+    const getObservedError = () => swObserved.chunkLoadError;
+    assert.equal(onlinePrevented, true);
+    assert.equal(onlineRecovered, true);
+    assert.equal(reloadCount, 1);
+    assert.equal(getObservedError(), null);
+
+    // 8c. Repeat within cooldown (same page + fresh page lifecycle): blocked + preventDefault called + clear error
+    let secondPrevented = false;
+    const secondRecovered = handleVitePreloadError({
+      preventDefault: () => {
+        secondPrevented = true;
+      },
+    });
+    assert.equal(secondPrevented, true);
+    assert.equal(secondRecovered, false);
+    assert.equal(reloadCount, 1);
+    assert.ok((getObservedError() ?? '').includes('تلاش مجدد'));
+
+    clearChunkLoadError();
+    assert.equal(getObservedError(), null);
+
+    // 8d. When sessionStorage throws, window.name fallback preserves unrelated name & enforces cross-reload cooldown
+    sess.clear();
+    resetChunkRecoveryGuardsForTests();
+    (globalThis as Record<string, unknown>).window = {
+      name: 'user-window-id',
+      location: { reload: () => { reloadCount += 1; } },
+      sessionStorage: {
+        getItem: () => {
+          throw new Error('SecurityError: sessionStorage disabled');
+        },
+        setItem: () => {
+          throw new Error('SecurityError: sessionStorage disabled');
+        },
+      },
+    };
+
     assert.equal(attemptStaleChunkRecovery(), true);
-    assert.equal(reloadCount, 1);
+    assert.equal(reloadCount, 2);
+    const winObj = (globalThis as Record<string, unknown>).window as { name: string };
+    assert.ok(winObj.name.includes('user-window-id'));
+    assert.ok(winObj.name.includes('nazmyar_cr='));
+
+    // Simulate page reload where in-memory guards reset but window.name persists
+    resetChunkRecoveryGuardsForTests();
     assert.equal(attemptStaleChunkRecovery(), false);
-    assert.equal(reloadCount, 1);
+    assert.equal(reloadCount, 2);
+
+    // localStorage user data was NEVER touched by chunk recovery
+    assert.equal(memStore.get(STORAGE_KEY), '{"preserved":true}');
   } finally {
+    unsub();
+    resetChunkRecoveryGuardsForTests();
     if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
     if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
     else (globalThis as Record<string, unknown>).window = prevWin;
   }
   assert.equal(called, false);
-  return 'SW update replay verified + offline & cooldown reload loop guards verified';
+  return 'preventDefault on all preload errors, offline guard, sessionStorage + window.name loop guards, localStorage untouched';
+});
+
+// 8b. WeeklyScheduleBuilder time validation (valid ranges & strict invalid rejections)
+runTest('validateScheduleTimeRange accepts 00:25..01:25, 09:30..10:30, 23:00..24:00 and blocks 24:00 start, 24:59, 25:00, end<=start', () => {
+  const afterMidnight = validateScheduleTimeRange('00:25', '01:25');
+  assert.equal(afterMidnight.valid, true);
+  assert.equal(afterMidnight.durationMinutes, 60);
+  assert.equal(afterMidnight.normalizedStart, '00:25');
+  assert.equal(afterMidnight.normalizedEnd, '01:25');
+
+  const morning = validateScheduleTimeRange('09:30', '10:30');
+  assert.equal(morning.valid, true);
+  assert.equal(morning.durationMinutes, 60);
+
+  const endMidnight = validateScheduleTimeRange('23:00', '24:00');
+  assert.equal(endMidnight.valid, true);
+  assert.equal(endMidnight.durationMinutes, 60);
+  assert.equal(endMidnight.normalizedEnd, '24:00');
+
+  const invalidCases: Array<[string, string, string]> = [
+    ['24:00', '24:00', '24:00 start'],
+    ['24:00', '23:30', '24:00 start with earlier end'],
+    ['22:00', '24:59', '24:59 end'],
+    ['25:00', '25:30', '25:00 start'],
+    ['10:00', '09:00', 'end < start'],
+    ['10:00', '10:00', 'end == start'],
+    ['', '08:00', 'empty start'],
+    ['08:00', 'bad', 'malformed end'],
+  ];
+
+  for (const [s, e, label] of invalidCases) {
+    const res = validateScheduleTimeRange(s, e);
+    assert.equal(res.valid, false, `Expected invalid for ${label} (${s}..${e})`);
+    assert.equal(res.durationMinutes, null, `Expected null duration for ${label}`);
+    assert.ok(res.error && res.error.length > 0, `Expected Persian error message for ${label}`);
+  }
+  return 'all valid and invalid WeeklyScheduleBuilder time range cases enforced';
 });
 
 // 9. Additional integrity checks (exportUtils, dateUtils, SSR all 9 views)
@@ -554,12 +671,190 @@ runTest('parseImportedDatabase + dateUtils Jalali + SSR render of all views', ()
   return 'all 9 views + dateUtils + exportUtils passed';
 });
 
-let failCount = 0;
-for (const r of results) {
-  if (r.status === 'FAIL') failCount += 1;
-  console.log(`[${r.status}] ${r.name} :: ${r.detail}`);
+// 10. Stage 9 Scenario 12 + Security + Edge-cases (Duplicate prevention, CSV injection, Enum allowlists, Prototype routing, Malformed dates, Offline Assistant)
+runTest('Scenario 12: Duplicate prevention in planned blocks and database ID deduplication', () => {
+  const sample = createSampleDatabase();
+  const sampleBlock = sample.blocks[0];
+  assert.equal(
+    hasDuplicatePlannedBlock(
+      sample.blocks,
+      sampleBlock.date,
+      sampleBlock.startTime,
+      sampleBlock.endTime,
+      `  ${sampleBlock.title}  `
+    ),
+    true
+  );
+  assert.equal(
+    hasDuplicatePlannedBlock(
+      sample.blocks,
+      sampleBlock.date,
+      sampleBlock.startTime,
+      sampleBlock.endTime,
+      'عنوان جدید غیرتکراری'
+    ),
+    false
+  );
+
+  const dupResult = sanitizeDatabaseDetailed({
+    ...sample,
+    domains: [sample.domains[0], sample.domains[0]],
+    tasks: [sample.tasks[0], sample.tasks[0]],
+    blocks: [sample.blocks[0], sample.blocks[0]],
+    incomes: [sample.incomes[0], sample.incomes[0]],
+    fixedCommitments: [sample.fixedCommitments[0], sample.fixedCommitments[0]],
+    variableExpenses: [sample.variableExpenses[0], sample.variableExpenses[0]],
+  });
+  assert.ok(dupResult);
+  assert.equal(dupResult.db.domains.length, 1);
+  assert.equal(dupResult.db.tasks.length, 1);
+  assert.equal(dupResult.db.blocks.length, 1);
+  assert.equal(dupResult.db.incomes.length, 1);
+  assert.equal(dupResult.db.fixedCommitments.length, 1);
+  assert.equal(dupResult.db.variableExpenses.length, 1);
+  assert.ok(dupResult.warnings.length >= 6);
+  return 'duplicate planned blocks blocked and duplicate IDs deduplicated with warnings';
+});
+
+runTest('Security: CSV formula escaping, prototype-safe route slugs, and AppSettings enum allowlists', () => {
+  // CSV formula neutralization (including minus sign & leading whitespace)
+  assert.equal(escapeCsvCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.equal(escapeCsvCell('-cmd|calc'), "'-cmd|calc");
+  assert.equal(escapeCsvCell('  +1+1'), "'  +1+1");
+  assert.equal(escapeCsvCell('\t@IMPORT'), "'\t@IMPORT");
+  assert.equal(escapeCsvCell(125000), '125000');
+  assert.equal(escapeCsvCell('عنوان عادی'), 'عنوان عادی');
+
+  // Prototype pollution / property lookup guard in URL tab resolver
+  assert.equal(resolveTabFromSlug('/toString/'), 'overview');
+  assert.equal(resolveTabFromSlug('/constructor'), 'overview');
+  assert.equal(resolveTabFromSlug('/__proto__'), 'overview');
+  assert.equal(resolveTabFromSlug('/unknown-route'), 'overview');
+  assert.equal(resolveTabFromSlug('/tasks/'), 'tasks');
+  assert.equal(resolveTabFromSlug('/schedule'), 'schedule');
+
+  // Strict allowlist validation for stored AppSettings
+  memStore.clear();
+  memStore.set(
+    'nazmyar_settings_v1',
+    JSON.stringify({
+      theme: 'dark',
+      fontFamily: 'evil_font',
+      textSize: 'huge_invalid',
+      density: 'invalid_density',
+      accent: 'xss_accent',
+      activeIconColor: 'javascript:alert(1)',
+      layoutMode: 'broken_mode',
+    })
+  );
+  const safeSettings = loadAppSettings();
+  assert.equal(safeSettings.theme, 'dark');
+  assert.equal(safeSettings.fontFamily, 'vazirmatn');
+  assert.equal(safeSettings.textSize, 'medium');
+  assert.equal(safeSettings.density, 'standard');
+  assert.equal(safeSettings.accent, 'violet');
+  assert.equal(safeSettings.activeIconColor, '#6d28d9');
+  assert.equal(safeSettings.layoutMode, 'auto');
+  return 'CSV injection, prototype routing, and settings enum allowlist verified';
+});
+
+runTest('Resilience: Malformed ISO dates, validateTimeRange, offline ChunkErrorBoundary/SW guards & offline assistant', async () => {
+  // Date resilience
+  const safeAdded = addDaysISO('not-a-date', 1);
+  assert.equal(/^\d{4}-\d{2}-\d{2}$/.test(safeAdded), true);
+  assert.equal(Number.isNaN(parseISODateLocal('').getTime()), false);
+  assert.equal(isDateInRange('2026-02-30', 'daily', '2026-12-08'), false);
+  assert.equal(isDateInRange('2026-12-08', 'daily', '2026-12-08'), true);
+
+  // Shared validateTimeRange matches component contract
+  assert.equal(validateTimeRange('00:00', '23:59').durationMinutes, 1439);
+  assert.equal(validateTimeRange('00:00', '24:00').durationMinutes, 1440);
+  assert.equal(validateTimeRange('23:30', '00:30').valid, false);
+
+  // Offline assistant runs locally cleanly
+  const sample = createSampleDatabase();
+  const insights = analyzeDatabaseOffline(sample);
+  assert.ok(insights.length > 0);
+
+  // SW offline guards + async error handling
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  let reloadCalls = 0;
+  let capturedApply: (() => Promise<void>) | null = null;
+  const swSnapshot: { swError: string | null } = { swError: null };
+  const unsub = subscribeSWState((s) => {
+    capturedApply = s.applyUpdate;
+    swSnapshot.swError = s.swError;
+  });
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: false },
+  });
+  (globalThis as Record<string, unknown>).window = {
+    location: { reload: () => { reloadCalls += 1; } },
+  };
+  try {
+    resetChunkRecoveryGuardsForTests();
+    triggerControlledReload();
+    assert.equal(reloadCalls, 0);
+    await checkForSWUpdate();
+
+    // ChunkErrorBoundary offline reload notice
+    const boundary = new ChunkErrorBoundary({
+      sectionTitle: 'برنامه هفتگی',
+      children: React.createElement('div', null, 'ok'),
+    });
+    boundary.state = { hasError: true, errorMessage: 'chunk fail', offlineNotice: false };
+    boundary.setState = (updater) => {
+      const next =
+        typeof updater === 'function'
+          ? updater(boundary.state, boundary.props)
+          : updater;
+      boundary.state = { ...boundary.state, ...next };
+    };
+    (boundary as unknown as { handleReload: () => void }).handleReload();
+    assert.equal(boundary.state.offlineNotice, true);
+    assert.equal(reloadCalls, 0);
+
+    // Failed applyUpdate surfaces error cleanly instead of unhandled rejection
+    setSWUpdateAvailable(async () => {
+      throw new Error('SW update interrupted');
+    });
+    assert.ok(capturedApply);
+    await (capturedApply as () => Promise<void>)();
+    assert.ok((swSnapshot.swError ?? '').includes('SW update interrupted'));
+  } finally {
+    unsub();
+    resetChunkRecoveryGuardsForTests();
+    if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
+    if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWin;
+  }
+
+  return 'date guards, offline assistant, offline reload prevention, and SW error capture verified';
+});
+
+async function main() {
+  const results: TestResult[] = [];
+  for (const t of registeredTests) {
+    try {
+      const detail = (await t.fn()) || 'OK';
+      results.push({ name: t.name, status: 'PASS', detail });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      results.push({ name: t.name, status: 'FAIL', detail: msg });
+    }
+  }
+  let failCount = 0;
+  for (const r of results) {
+    if (r.status === 'FAIL') failCount += 1;
+    console.log(`[${r.status}] ${r.name} :: ${r.detail}`);
+  }
+  console.log(`\nSUMMARY: ${results.length - failCount}/${results.length} passed, ${failCount} failed.`);
+  if (failCount > 0) {
+    process.exit(1);
+  }
 }
-console.log(`\nSUMMARY: ${results.length - failCount}/${results.length} passed, ${failCount} failed.`);
-if (failCount > 0) {
-  process.exit(1);
-}
+
+void main();

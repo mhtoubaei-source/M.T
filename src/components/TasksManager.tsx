@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -16,7 +16,7 @@ import {
   TaskPriority,
   TaskStatus,
 } from '../types';
-import { formatJalaliDate, getTodayISO } from '../utils/dateUtils';
+import { formatJalaliDate, getTodayISO, isValidISODate } from '../utils/dateUtils';
 import { generateId } from '../utils/formatters';
 
 interface TasksManagerProps {
@@ -67,10 +67,22 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
   const [deliverable, setDeliverable] = useState('');
   const [notes, setNotes] = useState('');
   const [sentNoticeId, setSentNoticeId] = useState<string | null>(null);
+  const [domainError, setDomainError] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
+  const sentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const domainMap = new Map(domains.map((d) => [d.id, d]));
+  useEffect(() => {
+    return () => {
+      if (sentTimerRef.current) {
+        clearTimeout(sentTimerRef.current);
+      }
+    };
+  }, []);
+
+  const domainMap = useMemo(() => new Map(domains.map((d) => [d.id, d])), [domains]);
 
   const openNewForm = () => {
+    setTaskError(null);
     setEditingTask(null);
     setTitle('');
     setDomainId(selectedDomain !== 'all' ? selectedDomain : domains[0]?.id ?? 'academic');
@@ -83,9 +95,10 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
   };
 
   const openEditForm = (task: TaskItem) => {
+    setTaskError(null);
     setEditingTask(task);
     setTitle(task.title);
-    setDomainId(task.domainId);
+    setDomainId(domainMap.has(task.domainId) ? task.domainId : domains[0]?.id ?? 'academic');
     setPriority(task.priority);
     setStatus(task.status);
     setDueDate(task.dueDate);
@@ -96,31 +109,69 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
 
   const handleTaskSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !deliverable.trim()) return;
+    const cleanTitle = title.trim();
+    const cleanDeliverable = deliverable.trim();
+    const cleanDue = dueDate.trim();
+    if (!cleanTitle || !cleanDeliverable) {
+      setTaskError('عنوان وظیفه و خروجی مشخص نباید خالی باشند.');
+      return;
+    }
+    if (cleanDue !== '' && !isValidISODate(cleanDue)) {
+      setTaskError('تاریخ ددلاین واردشده معتبر نیست.');
+      return;
+    }
+    const resolvedDomainId = domainMap.has(domainId) ? domainId : domains[0]?.id ?? 'academic';
+    if (!editingTask) {
+      const normTitle = cleanTitle.toLowerCase();
+      const duplicateTask = tasks.some(
+        (t) =>
+          t.title.trim().toLowerCase() === normTitle &&
+          t.domainId === resolvedDomainId &&
+          t.dueDate === cleanDue
+      );
+      if (duplicateTask) {
+        setTaskError('این وظیفه با همین حوزه و تاریخ ددلاین قبلاً ثبت شده است.');
+        return;
+      }
+    }
+
     const item: TaskItem = {
       id: editingTask ? editingTask.id : generateId('tsk'),
-      title: title.trim(),
-      domainId,
+      title: cleanTitle,
+      domainId: resolvedDomainId,
       priority,
       status,
-      dueDate: dueDate.trim(),
-      deliverable: deliverable.trim(),
+      dueDate: cleanDue,
+      deliverable: cleanDeliverable,
       notes: notes.trim() || undefined,
       createdAt: editingTask ? editingTask.createdAt : getTodayISO(),
     };
     onSaveTask(item);
+    setTaskError(null);
     setShowTaskForm(false);
     setEditingTask(null);
   };
 
   const handleAddDomainSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDomainName.trim()) return;
+    const cleanName = newDomainName.trim();
+    if (!cleanName) {
+      setDomainError('لطفاً نام حوزه را وارد کنید.');
+      return;
+    }
+    const duplicateDomain = domains.some(
+      (d) => d.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicateDomain) {
+      setDomainError('حوزه‌ای با این نام قبلاً ثبت شده است.');
+      return;
+    }
     onAddDomain({
       id: generateId('dom'),
-      name: newDomainName.trim(),
+      name: cleanName,
       color: newDomainColor,
     });
+    setDomainError(null);
     setNewDomainName('');
   };
 
@@ -273,6 +324,11 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
               افزودن حوزه
             </button>
           </form>
+          {domainError && (
+            <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+              {domainError}
+            </p>
+          )}
         </section>
       )}
 
@@ -288,12 +344,24 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => setShowTaskForm(false)}
+              onClick={() => {
+                setTaskError(null);
+                setShowTaskForm(false);
+              }}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
+
+          {taskError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {taskError}
+            </div>
+          )}
 
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div className="lg:col-span-2">
@@ -578,7 +646,11 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                         onClick={() => {
                           onSendTaskToTodayPlanner(task);
                           setSentNoticeId(task.id);
-                          setTimeout(() => setSentNoticeId(null), 2000);
+                          if (sentTimerRef.current) clearTimeout(sentTimerRef.current);
+                          sentTimerRef.current = setTimeout(() => {
+                            setSentNoticeId(null);
+                            sentTimerRef.current = null;
+                          }, 2000);
                         }}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200 dark:hover:bg-[#1A2436]"
                       >

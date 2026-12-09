@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, PanInfo } from 'motion/react';
 import {
   ArrowLeft,
@@ -24,9 +24,11 @@ import {
 } from '../types';
 import {
   addDaysISO,
-  computeDurationMinutes,
   formatJalaliDate,
   getTodayISO,
+  hasDuplicatePlannedBlock,
+  isValidISODate,
+  validateTimeRange,
 } from '../utils/dateUtils';
 import { formatMinutesToPersian, generateId } from '../utils/formatters';
 
@@ -131,22 +133,40 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [formDeliverable, setFormDeliverable] = useState('');
   const [formUnplannedMinutes, setFormUnplannedMinutes] = useState(30);
   const [formUnplannedFocus, setFormUnplannedFocus] = useState(4);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const flyingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const domainMap = new Map(domains.map((d) => [d.id, d.name]));
+  useEffect(() => {
+    return () => {
+      if (flyingTimerRef.current) {
+        clearTimeout(flyingTimerRef.current);
+      }
+    };
+  }, []);
 
-  const dayBlocks = blocks
-    .filter((b) => b.date === selectedDate)
-    .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
+  const domainMap = useMemo(
+    () => new Map(domains.map((d) => [d.id, d.name])),
+    [domains]
+  );
+
+  const dayBlocks = useMemo(
+    () =>
+      blocks
+        .filter((b) => b.date === selectedDate)
+        .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99')),
+    [blocks, selectedDate]
+  );
 
   const pendingBlocks = dayBlocks.filter((b) => b.state === 'pending');
   const doneBlocks = dayBlocks.filter((b) => b.state === 'done');
   const missedBlocks = dayBlocks.filter((b) => b.state === 'missed');
 
   const openPlannedForm = (existing?: DailyBlock) => {
+    setModalError(null);
     if (existing) {
       setEditingBlock(existing);
       setFormTitle(existing.title);
-      setFormDomainId(existing.domainId);
+      setFormDomainId(domainMap.has(existing.domainId) ? existing.domainId : domains[0]?.id ?? 'academic');
       setFormStartTime(existing.startTime || '09:00');
       setFormEndTime(existing.endTime || '10:00');
       setFormTargetMinutes(existing.targetMinutes);
@@ -164,6 +184,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   };
 
   const openUnplannedForm = () => {
+    setModalError(null);
     setEditingBlock(null);
     setFormTitle('');
     setFormDomainId(domains[0]?.id ?? 'work');
@@ -175,56 +196,103 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const handleTimeChange = (start: string, end: string) => {
     setFormStartTime(start);
     setFormEndTime(end);
-    const dur = computeDurationMinutes(start, end);
-    if (dur !== null) {
-      setFormTargetMinutes(dur);
+    const validation = validateTimeRange(start, end);
+    if (!validation.valid) {
+      setModalError(validation.error);
+      return;
+    }
+    setModalError(null);
+    if (validation.durationMinutes !== null) {
+      setFormTargetMinutes(validation.durationMinutes);
     }
   };
 
   const handleSavePlanned = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim()) return;
-    if (computeDurationMinutes(formStartTime, formEndTime) === null) return;
+    const cleanTitle = formTitle.trim();
+    if (!cleanTitle) {
+      setModalError('لطفاً عنوان برنامه را وارد کنید.');
+      return;
+    }
+    const validation = validateTimeRange(formStartTime, formEndTime);
+    if (!validation.valid || validation.durationMinutes === null) {
+      setModalError(validation.error ?? 'ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.');
+      return;
+    }
+
+    const validStart = validation.normalizedStart;
+    const validEnd = validation.normalizedEnd;
+    if (
+      !editingBlock &&
+      hasDuplicatePlannedBlock(dayBlocks, selectedDate, validStart, validEnd, cleanTitle)
+    ) {
+      setModalError('این برنامه با همین بازه زمانی قبلاً برای این تاریخ ثبت شده است.');
+      return;
+    }
+
+    const resolvedDomainId = domainMap.has(formDomainId)
+      ? formDomainId
+      : domains[0]?.id ?? 'academic';
+    const targetMins = Math.max(
+      5,
+      Number.isFinite(Number(formTargetMinutes)) && Number(formTargetMinutes) > 0
+        ? Math.round(Number(formTargetMinutes))
+        : validation.durationMinutes
+    );
+
     const item: DailyBlock = editingBlock
       ? {
           ...editingBlock,
-          title: formTitle.trim(),
-          domainId: formDomainId,
-          startTime: formStartTime,
-          endTime: formEndTime,
-          targetMinutes: Math.max(5, Number(formTargetMinutes) || 30),
+          title: cleanTitle,
+          domainId: resolvedDomainId,
+          startTime: validStart,
+          endTime: validEnd,
+          targetMinutes: targetMins,
           deliverableNote: formDeliverable.trim() || undefined,
         }
       : {
           id: generateId('blk'),
           date: selectedDate,
-          title: formTitle.trim(),
-          domainId: formDomainId,
-          startTime: formStartTime,
-          endTime: formEndTime,
-          targetMinutes: Math.max(5, Number(formTargetMinutes) || 30),
+          title: cleanTitle,
+          domainId: resolvedDomainId,
+          startTime: validStart,
+          endTime: validEnd,
+          targetMinutes: targetMins,
           isUnplanned: false,
           deliverableNote: formDeliverable.trim() || undefined,
           state: 'pending',
         };
     onSaveBlock(item);
+    setModalError(null);
     setShowAddModal(null);
     setEditingBlock(null);
   };
 
   const handleSaveUnplanned = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim()) return;
+    const cleanTitle = formTitle.trim();
+    if (!cleanTitle) {
+      setModalError('لطفاً عنوان فعالیت خارج از برنامه را وارد کنید.');
+      return;
+    }
+    const parsedMins = Number(formUnplannedMinutes);
+    if (!Number.isFinite(parsedMins) || parsedMins < 1 || parsedMins > 720) {
+      setModalError('مدت زمان فعالیت باید بین ۱ تا ۷۲۰ دقیقه باشد.');
+      return;
+    }
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
-    const mins = Math.max(5, Number(formUnplannedMinutes) || 30);
+    const mins = Math.max(5, Math.round(parsedMins));
+    const resolvedDomainId = domainMap.has(formDomainId)
+      ? formDomainId
+      : domains[0]?.id ?? 'work';
 
     const item: DailyBlock = {
       id: generateId('blk'),
       date: selectedDate,
-      title: formTitle.trim(),
-      domainId: formDomainId,
+      title: cleanTitle,
+      domainId: resolvedDomainId,
       startTime: `${hh}:${mm}`,
       endTime: `${hh}:${mm}`,
       targetMinutes: mins,
@@ -235,6 +303,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       resolvedAt: new Date().toISOString(),
     };
     onSaveBlock(item);
+    setModalError(null);
     setShowAddModal(null);
   };
 
@@ -278,6 +347,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   };
 
   const submitSuccessThrow = (block: DailyBlock, overrideMinutes?: number) => {
+    if (flyingCard?.id === block.id) return;
     const mins = Math.max(
       1,
       Number(overrideMinutes ?? actualMinutesInput) || block.targetMinutes
@@ -285,7 +355,9 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'right' });
 
-    setTimeout(() => {
+    if (flyingTimerRef.current) clearTimeout(flyingTimerRef.current);
+    flyingTimerRef.current = setTimeout(() => {
+      flyingTimerRef.current = null;
       onSaveBlock({
         ...block,
         state: 'done',
@@ -301,11 +373,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   };
 
   const submitUnfulfilledThrow = (block: DailyBlock, overrideTag?: string) => {
+    if (flyingCard?.id === block.id) return;
     const effectiveTag = overrideTag !== undefined ? overrideTag : missTagInput;
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'left' });
 
-    setTimeout(() => {
+    if (flyingTimerRef.current) clearTimeout(flyingTimerRef.current);
+    flyingTimerRef.current = setTimeout(() => {
+      flyingTimerRef.current = null;
       onSaveBlock({
         ...block,
         state: 'missed',
@@ -427,7 +502,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => e.target.value && onSelectDate(e.target.value)}
+              onChange={(e) => isValidISODate(e.target.value) && onSelectDate(e.target.value)}
               className="bg-transparent px-2 text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-200"
               aria-label="انتخاب تاریخ"
             />
@@ -529,12 +604,24 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => setShowAddModal(null)}
+              onClick={() => {
+                setModalError(null);
+                setShowAddModal(null);
+              }}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
+
+          {modalError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {modalError}
+            </div>
+          )}
 
           {showAddModal === 'planned' ? (
             <form onSubmit={handleSavePlanned} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -619,7 +706,12 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
-                    {MINUTES_STEP.map((m) => (
+                    {(
+                      /^\d{2}$/.test((formStartTime || '09:00').split(':')[1] || '') &&
+                      !MINUTES_STEP.includes((formStartTime || '09:00').split(':')[1])
+                        ? [...MINUTES_STEP, (formStartTime || '09:00').split(':')[1]].sort()
+                        : MINUTES_STEP
+                    ).map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
@@ -666,7 +758,13 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none disabled:opacity-60 dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
-                    {((formEndTime || '10:00').split(':')[0] === '24' ? ['00'] : MINUTES_STEP).map((m) => (
+                    {((formEndTime || '10:00').split(':')[0] === '24'
+                      ? ['00']
+                      : /^\d{2}$/.test((formEndTime || '10:00').split(':')[1] || '') &&
+                        !MINUTES_STEP.includes((formEndTime || '10:00').split(':')[1])
+                      ? [...MINUTES_STEP, (formEndTime || '10:00').split(':')[1]].sort()
+                      : MINUTES_STEP
+                    ).map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
