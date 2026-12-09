@@ -372,50 +372,101 @@ export function getCommitmentAlertState(
   };
 }
 
-export function timeToMinutes(hhmm: string): number {
-  if (!hhmm || !hhmm.includes(':')) return 60;
-  const [h, m] = hhmm.split(':').map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return 60;
-  return Math.max(60, Math.min(24 * 60 + 59, h * 60 + m));
+const STRICT_HHMM_RE = /^([01]?\d|2[0-4]):([0-5]\d)$/;
+
+export interface TimeValidationOptions {
+  allow24AsEnd?: boolean;
 }
 
-export function minutesTo24hTime(totalMinutes: number): string {
-  const clamped = Math.max(60, Math.min(24 * 60 + 59, Math.round(totalMinutes)));
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
+export function timeToMinutes(
+  hhmm: string,
+  options?: TimeValidationOptions
+): number | null {
+  if (typeof hhmm !== 'string') return null;
+  const trimmed = hhmm.trim();
+  if (!trimmed) return null;
+  const match = STRICT_HHMM_RE.exec(trimmed);
+  if (!match) return null;
+
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+
+  if (h === 24) {
+    if (m === 0 && options?.allow24AsEnd === true) {
+      return 24 * 60;
+    }
+    return null;
+  }
+
+  return h * 60 + m;
+}
+
+export function minutesTo24hTime(
+  totalMinutes: number,
+  options?: TimeValidationOptions
+): string | null {
+  if (typeof totalMinutes !== 'number' || !Number.isFinite(totalMinutes)) {
+    return null;
+  }
+  const rounded = Math.round(totalMinutes);
+  const maxAllowed = options?.allow24AsEnd ? 24 * 60 : 24 * 60 - 1;
+  if (rounded < 0 || rounded > maxAllowed) {
+    return null;
+  }
+  const h = Math.floor(rounded / 60);
+  const m = rounded % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-export function computeDurationMinutes(startTime: string, endTime: string): number {
-  if (!startTime || !endTime) return 60;
-  const startM = timeToMinutes(startTime);
-  const endM = timeToMinutes(endTime);
+export function computeDurationMinutes(
+  startTime: string,
+  endTime: string
+): number | null {
+  const startM = timeToMinutes(startTime, { allow24AsEnd: false });
+  const endM = timeToMinutes(endTime, { allow24AsEnd: true });
+  if (startM === null || endM === null) return null;
   const diff = endM - startM;
-  return diff > 0 ? diff : 30;
+  return diff > 0 ? diff : null;
 }
 
 export function getNextDefaultTimeSlot(
   lastEndTime: string,
   lastDurationMinutes: number
 ): { startTime: string; endTime: string; duration: number } {
-  const rawStart = timeToMinutes(lastEndTime);
-  const safeDuration = Math.max(10, Math.min(360, lastDurationMinutes || 60));
+  const safeDuration =
+    typeof lastDurationMinutes === 'number' &&
+    Number.isFinite(lastDurationMinutes) &&
+    lastDurationMinutes > 0
+      ? Math.max(10, Math.min(360, Math.round(lastDurationMinutes)))
+      : 60;
 
-  if (rawStart >= 24 * 60) {
-    const wrappedEnd = Math.min(24 * 60, 60 + safeDuration);
+  const parsedEnd = timeToMinutes(lastEndTime, { allow24AsEnd: true });
+  if (parsedEnd === null) {
+    const defaultEnd = minutesTo24hTime(Math.min(24 * 60, 8 * 60 + safeDuration), {
+      allow24AsEnd: true,
+    })!;
     return {
-      startTime: '01:00',
-      endTime: minutesTo24hTime(wrappedEnd),
-      duration: Math.max(10, wrappedEnd - 60),
+      startTime: '08:00',
+      endTime: defaultEnd,
+      duration: Math.min(24 * 60 - 8 * 60, safeDuration),
     };
   }
 
-  const startM = Math.max(60, rawStart);
+  if (parsedEnd >= 24 * 60) {
+    const wrappedEndM = Math.min(24 * 60, safeDuration);
+    return {
+      startTime: '00:00',
+      endTime: minutesTo24hTime(wrappedEndM, { allow24AsEnd: true })!,
+      duration: Math.max(10, wrappedEndM),
+    };
+  }
+
+  const startM = parsedEnd;
   const clampedEnd = Math.min(24 * 60, startM + safeDuration);
-  const actualDuration = Math.max(5, clampedEnd - startM);
+  const actualDuration = Math.max(1, clampedEnd - startM);
   return {
-    startTime: minutesTo24hTime(startM),
-    endTime: minutesTo24hTime(clampedEnd),
+    startTime: minutesTo24hTime(startM)!,
+    endTime: minutesTo24hTime(clampedEnd, { allow24AsEnd: true })!,
     duration: actualDuration,
   };
 }

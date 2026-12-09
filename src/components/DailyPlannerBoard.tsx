@@ -46,7 +46,8 @@ interface DailyPlannerBoardProps {
   onRemoveCustomMissReason: (reason: string) => void;
 }
 
-const HOURS_1_TO_24 = Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0'));
+const HOURS_0_TO_23 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const HOURS_0_TO_24 = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
 const FOCUS_LABELS: Record<number, string> = {
@@ -174,12 +175,16 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const handleTimeChange = (start: string, end: string) => {
     setFormStartTime(start);
     setFormEndTime(end);
-    setFormTargetMinutes(computeDurationMinutes(start, end));
+    const dur = computeDurationMinutes(start, end);
+    if (dur !== null) {
+      setFormTargetMinutes(dur);
+    }
   };
 
   const handleSavePlanned = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
+    if (computeDurationMinutes(formStartTime, formEndTime) === null) return;
     const item: DailyBlock = editingBlock
       ? {
           ...editingBlock,
@@ -580,12 +585,12 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  ساعت شروع (۱ تا ۲۴)
+                  ساعت شروع (00 تا 23)
                 </label>
                 <div dir="ltr" className="mt-1 flex items-center gap-1">
                   <select
                     value={
-                      HOURS_1_TO_24.includes((formStartTime || '09:00').split(':')[0])
+                      HOURS_0_TO_23.includes((formStartTime || '09:00').split(':')[0])
                         ? (formStartTime || '09:00').split(':')[0]
                         : '09'
                     }
@@ -597,7 +602,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
-                    {HOURS_1_TO_24.map((h) => (
+                    {HOURS_0_TO_23.map((h) => (
                       <option key={h} value={h}>
                         {h}
                       </option>
@@ -625,24 +630,25 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  ساعت پایان (۱ تا ۲۴)
+                  ساعت پایان (تا 24:00)
                 </label>
                 <div dir="ltr" className="mt-1 flex items-center gap-1">
                   <select
                     value={
-                      HOURS_1_TO_24.includes((formEndTime || '10:00').split(':')[0])
+                      HOURS_0_TO_24.includes((formEndTime || '10:00').split(':')[0])
                         ? (formEndTime || '10:00').split(':')[0]
                         : '10'
                     }
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextH = e.target.value;
                       handleTimeChange(
                         formStartTime,
-                        `${e.target.value}:${(formEndTime || '10:00').split(':')[1] || '00'}`
-                      )
-                    }
+                        `${nextH}:${nextH === '24' ? '00' : (formEndTime || '10:00').split(':')[1] || '00'}`
+                      );
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
-                    {HOURS_1_TO_24.map((h) => (
+                    {HOURS_0_TO_24.map((h) => (
                       <option key={h} value={h}>
                         {h}
                       </option>
@@ -650,16 +656,17 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   </select>
                   <span className="font-bold text-slate-400">:</span>
                   <select
-                    value={(formEndTime || '10:00').split(':')[1] || '00'}
+                    disabled={(formEndTime || '10:00').split(':')[0] === '24'}
+                    value={(formEndTime || '10:00').split(':')[0] === '24' ? '00' : (formEndTime || '10:00').split(':')[1] || '00'}
                     onChange={(e) =>
                       handleTimeChange(
                         formStartTime,
                         `${(formEndTime || '10:00').split(':')[0] || '10'}:${e.target.value}`
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none disabled:opacity-60 dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
                   >
-                    {MINUTES_STEP.map((m) => (
+                    {((formEndTime || '10:00').split(':')[0] === '24' ? ['00'] : MINUTES_STEP).map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>

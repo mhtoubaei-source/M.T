@@ -37,35 +37,48 @@ interface WeeklyScheduleBuilderProps {
   onNavigate?: (tab: NavTab) => void;
 }
 
-const HOURS_1_TO_24 = Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0'));
+const HOURS_0_TO_23 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const HOURS_0_TO_24 = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_STEP = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', '59'];
 
 interface TimeRangeSelectProps {
   label: string;
-  value: string; // HH:MM (01..24)
+  value: string;
+  allow24AsEnd?: boolean;
   onChange: (next: string) => void;
 }
 
-const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChange }) => {
+const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({
+  label,
+  value,
+  allow24AsEnd = false,
+  onChange,
+}) => {
   const [isKeyboardMode, setIsKeyboardMode] = useState(false);
   const [textInput, setTextInput] = useState(value || '08:00');
+  const [inputError, setInputError] = useState<string | null>(null);
 
   useEffect(() => {
     setTextInput(value || '08:00');
+    setInputError(null);
   }, [value]);
 
   const handleTextBlur = () => {
-    if (/^\d{1,2}:\d{2}$/.test(textInput)) {
-      const [h, m] = textInput.split(':').map(Number);
-      if (h >= 1 && h <= 24 && m >= 0 && m < 60) {
-        onChange(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-      }
+    const mins = timeToMinutes(textInput, { allow24AsEnd });
+    if (mins === null) {
+      setInputError(allow24AsEnd ? 'بازه مجاز: 00:00 تا 24:00' : 'بازه مجاز: 00:00 تا 23:59');
+      return;
     }
+    setInputError(null);
+    const [h, m] = textInput.trim().split(':').map(Number);
+    onChange(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
   };
 
+  const hourList = allow24AsEnd ? HOURS_0_TO_24 : HOURS_0_TO_23;
   const [hh, mm] = (value || '08:00').split(':');
-  const safeH = HOURS_1_TO_24.includes(hh) ? hh : '08';
-  const safeM = MINUTES_STEP.includes(mm) ? mm : '00';
+  const safeH = hourList.includes(hh) ? hh : '08';
+  const is24Hour = allow24AsEnd && safeH === '24';
+  const safeM = is24Hour ? '00' : MINUTES_STEP.includes(mm) ? mm : '00';
 
   return (
     <div>
@@ -75,7 +88,10 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChang
         </label>
         <button
           type="button"
-          onClick={() => setIsKeyboardMode(!isKeyboardMode)}
+          onClick={() => {
+            setIsKeyboardMode(!isKeyboardMode);
+            setInputError(null);
+          }}
           className="text-[10px] font-medium text-[var(--app-accent)] hover:underline"
         >
           {isKeyboardMode ? 'انتخاب از لیست' : 'ورود با کیبورد'}
@@ -83,23 +99,40 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChang
       </div>
 
       {isKeyboardMode ? (
-        <input
-          type="text"
-          value={textInput}
-          onChange={(e) => setTextInput(e.target.value)}
-          onBlur={handleTextBlur}
-          placeholder="مثلاً 08:30"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
-        />
+        <div>
+          <input
+            type="text"
+            value={textInput}
+            onChange={(e) => {
+              setTextInput(e.target.value);
+              if (inputError) setInputError(null);
+            }}
+            onBlur={handleTextBlur}
+            placeholder={allow24AsEnd ? '00:00 تا 24:00' : '00:00 تا 23:59'}
+            className={`mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums focus:outline-none dark:bg-[#0F172A] dark:text-white ${
+              inputError
+                ? 'border-rose-400 focus:border-rose-500'
+                : 'border-slate-300 focus:border-[var(--app-accent)] dark:border-[#334155]'
+            }`}
+          />
+          {inputError && (
+            <p className="mt-1 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+              {inputError}
+            </p>
+          )}
+        </div>
       ) : (
         <div dir="ltr" className="mt-1 flex items-center gap-1">
           <select
             value={safeH}
-            onChange={(e) => onChange(`${e.target.value}:${safeM}`)}
+            onChange={(e) => {
+              const nextH = e.target.value;
+              onChange(`${nextH}:${allow24AsEnd && nextH === '24' ? '00' : safeM}`);
+            }}
             aria-label={`${label} - ساعت`}
             className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
           >
-            {HOURS_1_TO_24.map((h) => (
+            {hourList.map((h) => (
               <option key={h} value={h}>
                 {h}
               </option>
@@ -108,11 +141,12 @@ const TimeRangeSelect: React.FC<TimeRangeSelectProps> = ({ label, value, onChang
           <span className="font-bold text-slate-400">:</span>
           <select
             value={safeM}
+            disabled={is24Hour}
             onChange={(e) => onChange(`${safeH}:${e.target.value}`)}
             aria-label={`${label} - دقیقه`}
-            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm font-bold text-slate-900 tabular-nums focus:border-[var(--app-accent)] focus:outline-none disabled:opacity-60 dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
           >
-            {MINUTES_STEP.map((m) => (
+            {(is24Hour ? ['00'] : MINUTES_STEP).map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
@@ -143,9 +177,12 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo
       const hhStr = String(h).padStart(2, '0');
       const matched: DailyBlock[] = [];
       for (const b of dayBlocks) {
-        const startH = Math.floor(timeToMinutes(b.startTime) / 60);
-        const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
-        if (h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1)) {
+        const sM = timeToMinutes(b.startTime);
+        if (sM === null) continue;
+        const eM = timeToMinutes(b.endTime, { allow24AsEnd: true }) ?? sM;
+        const startH = Math.max(1, Math.floor(sM / 60) + (sM < 60 ? 1 : 0));
+        const endH = Math.min(24, Math.max(startH, Math.ceil(eM / 60)));
+        if (h >= startH && h <= endH) {
           matched.push(b);
         }
       }
@@ -233,7 +270,7 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo
             <button
               key={slot.h}
               type="button"
-              onClick={() => onSelectHour(`${slot.hhStr}:00`)}
+              onClick={() => onSelectHour(slot.h === 24 ? '23:00' : `${slot.hhStr}:00`)}
               className={`group relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all tabular-nums ${bgClass}`}
               title={slot.titleText}
             >
@@ -299,7 +336,11 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     map.forEach((list, k) => {
       map.set(
         k,
-        list.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
+        list.sort(
+          (a, b) =>
+            (timeToMinutes(a.startTime) ?? Number.MAX_SAFE_INTEGER) -
+            (timeToMinutes(b.startTime) ?? Number.MAX_SAFE_INTEGER)
+        )
       );
     });
     return map;
@@ -341,29 +382,34 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   };
 
   const handleStartTimeChange = (nextStart: string) => {
+    const startM = timeToMinutes(nextStart, { allow24AsEnd: false });
+    if (startM === null) {
+      setJustAddedNotice('ساعت شروع باید بین 00:00 تا 23:59 باشد (24:00 فقط برای ساعت پایان مجاز است).');
+      return;
+    }
     setStartTime(nextStart);
-    const startM = timeToMinutes(nextStart);
-    const endM = timeToMinutes(endTime);
-    if (endM <= startM) {
-      if (startM >= 24 * 60) {
-        const clampedEnd = Math.min(24 * 60 + 59, startM + 30);
-        const h = String(Math.floor(clampedEnd / 60)).padStart(2, '0');
-        const m = String(clampedEnd % 60).padStart(2, '0');
-        setEndTime(`${h}:${m}`);
-        setTargetMinutes(Math.max(5, clampedEnd - startM));
-      } else {
-        const nextSlot = getNextDefaultTimeSlot(nextStart, targetMinutes || 60);
-        setEndTime(nextSlot.endTime);
-        setTargetMinutes(nextSlot.duration);
-      }
+    const endM = timeToMinutes(endTime, { allow24AsEnd: true });
+    if (endM === null || endM <= startM) {
+      const nextSlot = getNextDefaultTimeSlot(nextStart, targetMinutes || 60);
+      setEndTime(nextSlot.endTime);
+      setTargetMinutes(nextSlot.duration);
     } else {
-      setTargetMinutes(computeDurationMinutes(nextStart, endTime));
+      const dur = computeDurationMinutes(nextStart, endTime);
+      if (dur !== null) setTargetMinutes(dur);
     }
   };
 
   const handleEndTimeChange = (nextEnd: string) => {
+    const endM = timeToMinutes(nextEnd, { allow24AsEnd: true });
+    if (endM === null) {
+      setJustAddedNotice('ساعت پایان باید بین 00:00 تا 24:00 باشد.');
+      return;
+    }
     setEndTime(nextEnd);
-    setTargetMinutes(computeDurationMinutes(startTime, nextEnd));
+    const dur = computeDurationMinutes(startTime, nextEnd);
+    if (dur !== null) {
+      setTargetMinutes(dur);
+    }
   };
 
   const handlePrefillForDay = (iso: string) => {
@@ -408,7 +454,12 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const duration = Math.max(5, Number(targetMinutes) || computeDurationMinutes(startTime, endTime));
+    const computedDuration = computeDurationMinutes(startTime, endTime);
+    if (computedDuration === null) {
+      setJustAddedNotice('ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.');
+      return;
+    }
+    const duration = Math.max(5, Number(targetMinutes) || computedDuration);
 
     if (editingBlock) {
       onSaveBlock({
@@ -463,11 +514,12 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     weekBlocksByDate.forEach((list) => {
       for (let i = 0; i < list.length; i++) {
         const currStart = timeToMinutes(list[i].startTime);
-        const currEnd = timeToMinutes(list[i].endTime);
+        const currEnd = timeToMinutes(list[i].endTime, { allow24AsEnd: true });
+        if (currStart === null || currEnd === null) continue;
         for (let j = i + 1; j < list.length; j++) {
           const oStart = timeToMinutes(list[j].startTime);
-          const oEnd = timeToMinutes(list[j].endTime);
-          if (currStart < oEnd && currEnd > oStart) {
+          const oEnd = timeToMinutes(list[j].endTime, { allow24AsEnd: true });
+          if (oStart !== null && oEnd !== null && currStart < oEnd && currEnd > oStart) {
             ids.add(list[i].id);
             ids.add(list[j].id);
           }
@@ -627,7 +679,7 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
 
           <div className="md:col-span-2">
             <TimeRangeSelect
-              label="شروع (۱ تا ۲۴)"
+              label="شروع (00:00 تا 23:59)"
               value={startTime}
               onChange={handleStartTimeChange}
             />
@@ -635,8 +687,9 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
 
           <div className="md:col-span-2">
             <TimeRangeSelect
-              label="پایان (۱ تا ۲۴)"
+              label="پایان (تا 24:00)"
               value={endTime}
+              allow24AsEnd
               onChange={handleEndTimeChange}
             />
           </div>

@@ -2,29 +2,48 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {
+  attemptStaleChunkRecovery,
+  setSWOfflineReady,
+  setSWRegistration,
+  setSWRegistrationError,
+  setSWUpdateAvailable,
+  triggerControlledReload,
+} from './utils/swBridge';
 
-if ('serviceWorker' in navigator) {
-  let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
-  updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      window.dispatchEvent(
-        new CustomEvent('nazmyar:sw-update', {
-          detail: { applyUpdate: () => updateSW?.(true) },
-        })
-      );
-    },
-    onOfflineReady() {
-      window.dispatchEvent(new CustomEvent('nazmyar:sw-offline-ready'));
-    },
-    onRegisterError(error) {
-      window.dispatchEvent(
-        new CustomEvent('nazmyar:sw-error', {
-          detail: { message: error instanceof Error ? error.message : String(error) },
-        })
-      );
-    },
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    const recovered = attemptStaleChunkRecovery();
+    if (!recovered) {
+      event.preventDefault();
+    }
   });
+}
+
+try {
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
+    updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        setSWUpdateAvailable(() => (updateSW ? updateSW(true) : Promise.resolve()));
+      },
+      onNeedReload() {
+        triggerControlledReload();
+      },
+      onOfflineReady() {
+        setSWOfflineReady();
+      },
+      onRegisteredSW(_swUrl, registration) {
+        setSWRegistration(registration);
+      },
+      onRegisterError(error) {
+        setSWRegistrationError(error);
+      },
+    });
+  }
+} catch (err) {
+  setSWRegistrationError(err);
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -38,6 +38,7 @@ interface GeneralSettingsViewProps {
   onUpdateSettings: (next: AppSettings) => void;
   deviceProfile: DeviceProfile;
   db: AppDatabase;
+  isOnline?: boolean;
   onImportDatabase: (nextDb: AppDatabase) => void;
   onClearAllData: () => void;
   onRestoreSampleData: () => void;
@@ -73,6 +74,7 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
   onUpdateSettings,
   deviceProfile,
   db,
+  isOnline = true,
   onImportDatabase,
   onClearAllData,
   onRestoreSampleData,
@@ -226,6 +228,11 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                 </button>
               ))}
             </div>
+            {!isOnline && (settings.fontFamily === 'ibm_plex' || settings.fontFamily === 'noto_naskh') && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                در حالت آفلاین، فونت خارجی بارگذاری نمی‌شود و برنامه به‌صورت خودکار از فونت محلی «وزیرمتن» استفاده می‌کند.
+              </p>
+            )}
           </div>
 
           <div className="space-y-5">

@@ -52,11 +52,19 @@ import {
 import { createEmptyDatabase, createSampleDatabase } from '../data/mockData';
 import { parseImportedDatabase } from '../utils/exportUtils';
 import {
+  computeDurationMinutes,
   formatJalaliMonthYear,
   getJalaliMonthDays,
   getJalaliParts,
   getNextDefaultTimeSlot,
+  minutesTo24hTime,
+  timeToMinutes,
 } from '../utils/dateUtils';
+import {
+  attemptStaleChunkRecovery,
+  setSWUpdateAvailable,
+  subscribeSWState,
+} from '../utils/swBridge';
 import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import App from '../App';
@@ -88,27 +96,58 @@ function runTest(name: string, fn: () => string | void): void {
   }
 }
 
-// 1. cleanHHMM tests
-runTest('cleanHHMM("00:25") preserves midnight time "00:25"', () => {
-  assert.equal(cleanHHMM('00:25'), '00:25');
-  assert.equal(cleanHHMM('00:00'), '00:00');
-  assert.equal(isValidTimeHHMM('00:25'), true);
-  return '00:25 -> 00:25';
+// 1. Time parsing, 24:00 end-only rule, minutesTo24hTime & cleanHHMM tests
+runTest('timeToMinutes & minutesTo24hTime handle 00:25, 01:25, 09:30, 23:59 accurately', () => {
+  assert.equal(timeToMinutes('00:00'), 0);
+  assert.equal(timeToMinutes('00:25'), 25);
+  assert.equal(timeToMinutes('01:25'), 85);
+  assert.equal(timeToMinutes('09:30'), 570);
+  assert.equal(timeToMinutes('23:59'), 1439);
+
+  assert.equal(minutesTo24hTime(0), '00:00');
+  assert.equal(minutesTo24hTime(25), '00:25');
+  assert.equal(minutesTo24hTime(85), '01:25');
+  assert.equal(minutesTo24hTime(570), '09:30');
+  assert.equal(minutesTo24hTime(1439), '23:59');
+  return '00:25=25m, 01:25=85m, 09:30=570m, 23:59=1439m';
 });
 
-runTest('cleanHHMM("09:30") preserves valid standard time', () => {
-  assert.equal(cleanHHMM('09:30'), '09:30');
-  assert.equal(cleanHHMM('9:30'), '09:30');
-  assert.equal(cleanHHMM('23:59'), '23:59');
-  return '09:30 -> 09:30, 23:59 -> 23:59';
-});
+runTest('24:00 is allowed ONLY as endTime, rejected as startTime, and 24:59/invalid always rejected', () => {
+  assert.equal(timeToMinutes('24:00'), null);
+  assert.equal(timeToMinutes('24:00', { allow24AsEnd: false }), null);
+  assert.equal(timeToMinutes('24:00', { allow24AsEnd: true }), 1440);
+  assert.equal(timeToMinutes('24:59'), null);
+  assert.equal(timeToMinutes('24:59', { allow24AsEnd: true }), null);
 
-runTest('Invalid hours & 24:00/24:59 are rejected and never converted to another hour', () => {
-  for (const bad of ['24:00', '24:59', '25:00', '12:60', '99:99', '-1:00', 'abc', '']) {
+  assert.equal(minutesTo24hTime(1440), null);
+  assert.equal(minutesTo24hTime(1440, { allow24AsEnd: true }), '24:00');
+  assert.equal(minutesTo24hTime(-10), null);
+  assert.equal(minutesTo24hTime(1500, { allow24AsEnd: true }), null);
+
+  for (const bad of ['24:59', '25:00', '12:60', '-1:00', 'abc', '']) {
+    assert.equal(timeToMinutes(bad), null, `Expected null for ${bad}`);
     assert.equal(isValidTimeHHMM(bad), false, `Expected invalid for ${bad}`);
     assert.equal(cleanHHMM(bad), '', `Expected empty string for invalid time ${bad}`);
   }
-  return '24:00, 24:59, 25:00, 12:60, abc all returned ""';
+
+  assert.equal(cleanHHMM('24:00'), '');
+  assert.equal(cleanHHMM('24:00', { allow24AsEnd: true }), '24:00');
+  assert.equal(cleanHHMM('00:25'), '00:25');
+  assert.equal(cleanHHMM('09:30'), '09:30');
+
+  assert.equal(computeDurationMinutes('00:25', '01:25'), 60);
+  assert.equal(computeDurationMinutes('23:00', '24:00'), 60);
+  assert.equal(computeDurationMinutes('24:00', '24:00'), null);
+  assert.equal(computeDurationMinutes('10:00', '09:00'), null);
+  assert.equal(computeDurationMinutes('bad', '10:00'), null);
+
+  const afterMidnightSlot = getNextDefaultTimeSlot('00:10', 15);
+  assert.deepEqual(afterMidnightSlot, { startTime: '00:10', endTime: '00:25', duration: 15 });
+  const endOfDaySlot = getNextDefaultTimeSlot('23:30', 60);
+  assert.deepEqual(endOfDaySlot, { startTime: '23:30', endTime: '24:00', duration: 30 });
+  const wrappedSlot = getNextDefaultTimeSlot('24:00', 60);
+  assert.deepEqual(wrappedSlot, { startTime: '00:00', endTime: '01:00', duration: 60 });
+  return 'start 24:00 rejected, end 24:00 accepted, 24:59 & invalid rejected';
 });
 
 // 2. cleanISODate & calendar validation tests
@@ -131,47 +170,84 @@ runTest('Calendar date validation catches invalid dates', () => {
   return 'leap & invalid calendar dates validated accurately';
 });
 
-// 3. Data preservation on save/reload (dueDate empty & midnight 00:25 block)
-runTest('Empty dueDate and 00:25 unplanned block persist unchanged across save & reload', () => {
+// 3. Data preservation & CRUD lifecycle on save/reload
+runTest('CRUD (create, edit, delete), reload, 00:25 start, and 24:00 end persist without data loss', () => {
   memStore.clear();
   const db = createEmptyDatabase();
   db.version = CURRENT_DB_VERSION;
-  db.tasks.push({
-    id: 'tsk_empty_due',
-    title: 'وظیفه بدون سررسید',
-    domainId: 'life',
-    priority: 'medium',
-    status: 'pending',
-    dueDate: '',
-    deliverable: 'خروجی آزمایشی',
-    createdAt: '2026-12-08',
-  });
-  db.blocks.push({
-    id: 'blk_midnight_unplanned',
-    date: '2026-12-08',
-    title: 'یادداشت نیمه‌شب',
-    domainId: 'work',
-    startTime: '00:25',
-    endTime: '00:50',
-    targetMinutes: 25,
-    isUnplanned: true,
-    state: 'done',
-    actualMinutes: 25,
-    focusScore: 4,
-  });
+  db.tasks.push(
+    {
+      id: 'tsk_existing',
+      title: 'داده قبلی کاربر',
+      domainId: 'academic',
+      priority: 'high',
+      status: 'pending',
+      dueDate: '2026-12-08',
+      deliverable: 'خروجی قبلی',
+      createdAt: '2026-12-01',
+    },
+    {
+      id: 'tsk_empty_due',
+      title: 'وظیفه بدون سررسید',
+      domainId: 'life',
+      priority: 'medium',
+      status: 'pending',
+      dueDate: '',
+      deliverable: 'خروجی آزمایشی',
+      createdAt: '2026-12-08',
+    }
+  );
+  db.blocks.push(
+    {
+      id: 'blk_midnight_unplanned',
+      date: '2026-12-08',
+      title: 'یادداشت نیمه‌شب',
+      domainId: 'work',
+      startTime: '00:25',
+      endTime: '00:50',
+      targetMinutes: 25,
+      isUnplanned: true,
+      state: 'done',
+      actualMinutes: 25,
+      focusScore: 4,
+    },
+    {
+      id: 'blk_end_24',
+      date: '2026-12-08',
+      title: 'جمع‌بندی آخر شب',
+      domainId: 'life',
+      startTime: '23:30',
+      endTime: '24:00',
+      targetMinutes: 30,
+      isUnplanned: false,
+      state: 'pending',
+    }
+  );
 
-  const saved = saveDatabase(db);
-  assert.equal(saved.ok, true);
+  assert.equal(saveDatabase(db).ok, true);
 
-  const loaded = loadDatabaseWithStatus();
-  assert.equal(loaded.status, 'ok');
-  const task = loaded.db.tasks.find((t) => t.id === 'tsk_empty_due');
-  const block = loaded.db.blocks.find((b) => b.id === 'blk_midnight_unplanned');
-  assert.ok(task && block);
-  assert.equal(task.dueDate, '');
-  assert.equal(block.startTime, '00:25');
-  assert.equal(block.endTime, '00:50');
-  return 'dueDate="" and 00:25..00:50 preserved after save+load';
+  // Edit + Delete + Reload
+  const reloaded1 = loadDatabaseWithStatus();
+  assert.equal(reloaded1.status, 'ok');
+  const editedTasks = reloaded1.db.tasks
+    .filter((t) => t.id !== 'tsk_empty_due')
+    .map((t) => (t.id === 'tsk_existing' ? { ...t, title: 'داده قبلی ویرایش‌شده' } : t));
+  assert.equal(saveDatabase({ ...reloaded1.db, tasks: editedTasks }).ok, true);
+
+  const reloaded2 = loadDatabaseWithStatus();
+  assert.equal(reloaded2.status, 'ok');
+  assert.equal(reloaded2.db.tasks.length, 1);
+  assert.equal(reloaded2.db.tasks[0].title, 'داده قبلی ویرایش‌شده');
+  assert.equal(reloaded2.db.blocks[0].startTime, '00:25');
+  assert.equal(reloaded2.db.blocks[1].endTime, '24:00');
+
+  // Verify JSON restore preserves prior records accurately
+  const backupJson = JSON.stringify(db);
+  const restored = parseImportedDatabase(backupJson);
+  assert.ok(restored && restored.tasks.length === 2);
+  assert.equal(restored.tasks[1].dueDate, '');
+  assert.equal(restored.blocks[1].endTime, '24:00');
+  return 'create, edit, delete, reload, restore, 00:25 start, 24:00 end verified';
 });
 
 // 4. Normal save, v1 -> v2 migration, migration save error reporting, newer-version guard
@@ -388,7 +464,62 @@ runTest('ChunkErrorBoundary catches chunk failure, logs error, renders fallback,
   }
 });
 
-// 8. Additional integrity checks (exportUtils, dateUtils, SSR all 9 views)
+// 8. swBridge update replay & stale-chunk recovery loop guard
+runTest('swBridge replays queued SW update to late subscribers and guards against reload loops', () => {
+  let called = false;
+  setSWUpdateAvailable(async () => {
+    called = true;
+  });
+
+  let receivedNeedRefresh = false;
+  let capturedApply: (() => Promise<void>) | null = null;
+  const unsub = subscribeSWState((snap) => {
+    receivedNeedRefresh = snap.needRefresh;
+    capturedApply = snap.applyUpdate;
+  });
+  assert.equal(receivedNeedRefresh, true);
+  assert.ok(capturedApply);
+  unsub();
+
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  let reloadCount = 0;
+  const sess = new Map<string, string>();
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: false },
+  });
+  (globalThis as Record<string, unknown>).window = {
+    location: { reload: () => { reloadCount += 1; } },
+    sessionStorage: {
+      getItem: (k: string) => sess.get(k) ?? null,
+      setItem: (k: string, v: string) => sess.set(k, v),
+    },
+  };
+  try {
+    // Offline must NOT trigger reload recovery
+    assert.equal(attemptStaleChunkRecovery(), false);
+    assert.equal(reloadCount, 0);
+
+    // Online allows at most 1 recovery within cooldown window
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: true },
+    });
+    assert.equal(attemptStaleChunkRecovery(), true);
+    assert.equal(reloadCount, 1);
+    assert.equal(attemptStaleChunkRecovery(), false);
+    assert.equal(reloadCount, 1);
+  } finally {
+    if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
+    if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWin;
+  }
+  assert.equal(called, false);
+  return 'SW update replay verified + offline & cooldown reload loop guards verified';
+});
+
+// 9. Additional integrity checks (exportUtils, dateUtils, SSR all 9 views)
 runTest('parseImportedDatabase + dateUtils Jalali + SSR render of all views', () => {
   const sample = createSampleDatabase();
   const parsed = parseImportedDatabase(JSON.stringify(sample));

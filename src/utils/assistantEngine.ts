@@ -30,7 +30,9 @@ export interface AssistantInsight {
 
 function getTimeBucketLabel(hhmm: string): string {
   const m = timeToMinutes(hhmm);
+  if (m === null) return 'نامشخص';
   const hour = Math.floor(m / 60);
+  if (hour < 6) return 'بامداد (۰۰:۰۰ تا ۰۶:۰۰)';
   if (hour < 12) return 'صبح (۰۶:۰۰ تا ۱۲:۰۰)';
   if (hour < 17) return 'ظهر و بعدازظهر (۱۲:۰۰ تا ۱۷:۰۰)';
   return 'عصر و شب (۱۷:۰۰ تا ۲۴:۰۰)';
@@ -52,14 +54,14 @@ export function analyzeDatabaseOffline(db: AppDatabase): AssistantInsight[] {
 
   plannedByDate.forEach((dayList, date) => {
     const sorted = [...dayList].sort(
-      (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+      (a, b) => (timeToMinutes(a.startTime) ?? Number.MAX_SAFE_INTEGER) - (timeToMinutes(b.startTime) ?? Number.MAX_SAFE_INTEGER)
     );
     for (let i = 0; i < sorted.length - 1; i++) {
       const curr = sorted[i];
       const next = sorted[i + 1];
-      const currEnd = timeToMinutes(curr.endTime);
+      const currEnd = timeToMinutes(curr.endTime, { allow24AsEnd: true });
       const nextStart = timeToMinutes(next.startTime);
-      if (currEnd > nextStart) {
+      if (currEnd !== null && nextStart !== null && currEnd > nextStart) {
         insights.push({
           id: `overlap_${curr.id}_${next.id}`,
           severity: 'alert',

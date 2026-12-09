@@ -1,10 +1,12 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { triggerControlledReload } from '../utils/swBridge';
 
 interface ChunkErrorBoundaryProps {
   sectionTitle?: string;
   resetKey?: string;
   onRetry?: () => void;
+  onHardReload?: () => void;
   children: React.ReactNode;
 }
 
@@ -48,9 +50,11 @@ export class ChunkErrorBoundary extends React.Component<
   };
 
   private handleReload = (): void => {
-    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-      window.location.reload();
+    if (this.props.onHardReload) {
+      this.props.onHardReload();
+      return;
     }
+    triggerControlledReload();
   };
 
   render(): React.ReactNode {

@@ -156,9 +156,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
       const h = i + 1;
       const hhStr = String(h).padStart(2, '0');
       const matched = dayBlocks.filter((b) => {
-        const startH = Math.floor(timeToMinutes(b.startTime) / 60);
-        const endH = Math.ceil(timeToMinutes(b.endTime) / 60);
-        return h >= Math.max(1, startH) && h <= Math.min(24, endH || startH + 1);
+        const sM = timeToMinutes(b.startTime);
+        if (sM === null) return false;
+        const eM = timeToMinutes(b.endTime, { allow24AsEnd: true }) ?? sM;
+        const startH = Math.max(1, Math.floor(sM / 60) + (sM < 60 ? 1 : 0));
+        const endH = Math.min(24, Math.max(startH, Math.ceil(eM / 60)));
+        return h >= startH && h <= endH;
       });
       let colorClass =
         'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';

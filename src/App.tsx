@@ -38,6 +38,10 @@ import {
   timeToMinutes,
 } from './utils/dateUtils';
 import { generateId } from './utils/formatters';
+import {
+  checkForSWUpdate,
+  subscribeSWState,
+} from './utils/swBridge';
 
 const TAB_TITLES: Record<NavTab, string> = {
   overview: 'داشبورد مرکزی',
@@ -132,11 +136,20 @@ function TabLoadingFallback() {
   );
 }
 
+function getInitialTabFromLocation(): NavTab {
+  if (typeof window === 'undefined') return 'overview';
+  const slug = window.location?.pathname?.replace(/^\/+|\/+$/g, '').toLowerCase() ?? '';
+  if (slug && slug in TAB_TITLES) {
+    return slug as NavTab;
+  }
+  return 'overview';
+}
+
 export default function App() {
   const [initialLoad] = useState(() => loadDatabaseWithStatus());
   const [db, setDb] = useState<AppDatabase>(() => initialLoad.db);
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialTabFromLocation());
   const [monitorDate, setMonitorDate] = useState<string>(() => getTodayISO());
   const [storageWarning, setStorageWarning] = useState<string | null>(() => {
     if (
@@ -153,6 +166,7 @@ export default function App() {
   const [lazyRetryNonce, setLazyRetryNonce] = useState(0);
   const lazyViews = useMemo(() => createLazyViews(), [lazyRetryNonce]);
   const handleRetryLazyChunk = useCallback(() => {
+    void checkForSWUpdate();
     setLazyRetryNonce((n) => n + 1);
   }, []);
 
@@ -177,22 +191,21 @@ export default function App() {
     }
   }, [db]);
 
-  // Listen to Service Worker update availability
+  // Subscribe to Service Worker update availability (replays any update queued before mount)
   useEffect(() => {
-    const onSwUpdate = (e: Event) => {
-      const detail = (e as CustomEvent<{ applyUpdate?: () => Promise<void> }>).detail;
-      if (detail?.applyUpdate) {
-        setSwUpdateHandler(() => detail.applyUpdate!);
+    return subscribeSWState((snapshot) => {
+      if (snapshot.needRefresh && snapshot.applyUpdate) {
+        setSwUpdateHandler(() => snapshot.applyUpdate!);
+      } else {
+        setSwUpdateHandler(null);
       }
-    };
-    window.addEventListener('nazmyar:sw-update', onSwUpdate);
-    return () => window.removeEventListener('nazmyar:sw-update', onSwUpdate);
+    });
   }, []);
 
-  // Load secondary optional fonts on-demand only when selected in Settings
+  // Load secondary optional fonts on-demand only when selected in Settings and online
   useEffect(() => {
     const fontUrl = OPTIONAL_FONT_URLS[settings.fontFamily];
-    if (!fontUrl) return;
+    if (!fontUrl || !isOnline) return;
     const linkId = `nazmyar-opt-font-${settings.fontFamily}`;
     if (document.getElementById(linkId)) return;
     const link = document.createElement('link');
@@ -200,8 +213,11 @@ export default function App() {
     link.rel = 'stylesheet';
     link.crossOrigin = 'anonymous';
     link.href = fontUrl;
+    link.onerror = () => {
+      link.remove();
+    };
     document.head.appendChild(link);
-  }, [settings.fontFamily]);
+  }, [settings.fontFamily, isOnline]);
 
   // Apply & persist AppSettings (theme, font, size, density, accent)
   useEffect(() => {
@@ -297,7 +313,11 @@ export default function App() {
       updateDb((prev) => {
         const todayPlanned = prev.blocks
           .filter((b) => b.date === today && !b.isUnplanned)
-          .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+          .sort(
+            (a, b) =>
+              (timeToMinutes(a.startTime) ?? Number.MAX_SAFE_INTEGER) -
+              (timeToMinutes(b.startTime) ?? Number.MAX_SAFE_INTEGER)
+          );
         const last = todayPlanned[todayPlanned.length - 1];
         const nextSlot = last
           ? getNextDefaultTimeSlot(last.endTime, 60)
@@ -615,6 +635,7 @@ export default function App() {
               sectionTitle={TAB_TITLES[activeTab]}
               resetKey={`${activeTab}-${lazyRetryNonce}`}
               onRetry={handleRetryLazyChunk}
+              onHardReload={swUpdateHandler ? () => { void swUpdateHandler(); } : undefined}
             >
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'tasks' && (
@@ -692,6 +713,7 @@ export default function App() {
                     onUpdateSettings={setSettings}
                     deviceProfile={deviceProfile}
                     db={db}
+                    isOnline={isOnline}
                     onImportDatabase={handleImportDatabase}
                     onClearAllData={handleClearSampleData}
                     onRestoreSampleData={handleRestoreSampleData}

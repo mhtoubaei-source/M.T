@@ -116,15 +116,26 @@ export function cleanISODate(val: unknown): string {
   return isValidISODate(trimmed) ? trimmed : '';
 }
 
-export function isValidTimeHHMM(val: unknown): boolean {
+export function isValidTimeHHMM(
+  val: unknown,
+  options?: { allow24AsEnd?: boolean }
+): boolean {
   if (typeof val !== 'string') return false;
-  return HHMM_RE.test(val.trim());
+  const trimmed = val.trim();
+  if (HHMM_RE.test(trimmed)) return true;
+  return Boolean(options?.allow24AsEnd && trimmed === '24:00');
 }
 
-export function cleanHHMM(val: unknown): string {
+export function cleanHHMM(
+  val: unknown,
+  options?: { allow24AsEnd?: boolean }
+): string {
   if (typeof val !== 'string') return '';
   const trimmed = val.trim();
   if (!trimmed) return '';
+  if (trimmed === '24:00') {
+    return options?.allow24AsEnd ? '24:00' : '';
+  }
   const match = HHMM_RE.exec(trimmed);
   if (!match) return '';
   const h = Number(match[1]);
@@ -154,7 +165,8 @@ function validateAndCleanDateField(
 function validateAndCleanTimeField(
   rawVal: unknown,
   label: string,
-  warnings: string[]
+  warnings: string[],
+  options?: { allow24AsEnd?: boolean }
 ): string {
   if (rawVal === undefined || rawVal === null) return '';
   if (typeof rawVal !== 'string') {
@@ -163,7 +175,7 @@ function validateAndCleanTimeField(
   }
   const trimmed = rawVal.trim();
   if (trimmed === '') return '';
-  const cleaned = cleanHHMM(trimmed);
+  const cleaned = cleanHHMM(trimmed, options);
   if (!cleaned) {
     warnings.push(`ساعت نامعتبر «${trimmed}» در ${label} شناسایی شد.`);
     return '';
@@ -290,8 +302,12 @@ export function sanitizeDatabaseDetailed(
       date: validateAndCleanDateField(item.date, `برنامه «${title}»`, warnings),
       title,
       domainId: cleanString(item.domainId, finalDomains[0]?.id ?? 'academic', 80),
-      startTime: validateAndCleanTimeField(item.startTime, `شروع «${title}»`, warnings),
-      endTime: validateAndCleanTimeField(item.endTime, `پایان «${title}»`, warnings),
+      startTime: validateAndCleanTimeField(item.startTime, `شروع «${title}»`, warnings, {
+        allow24AsEnd: false,
+      }),
+      endTime: validateAndCleanTimeField(item.endTime, `پایان «${title}»`, warnings, {
+        allow24AsEnd: true,
+      }),
       targetMinutes: Math.round(cleanNumber(item.targetMinutes, 60, 0, 1440)),
       isUnplanned: Boolean(item.isUnplanned),
       linkedTaskId: cleanOptionalString(item.linkedTaskId, 80),
@@ -463,7 +479,6 @@ export function loadDatabaseWithStatus(): DatabaseLoadResult {
 
     if (rawVersion > CURRENT_DB_VERSION) {
       safeBackupRaw(NEWER_VERSION_BACKUP_KEY, raw);
-      safeBackupRaw(CORRUPTED_BACKUP_KEY, raw);
       const result = sanitizeDatabaseDetailed(parsed, { preserveVersion: true });
       const safeDb = result?.db ?? { ...createEmptyDatabase(), version: rawVersion };
       return {
