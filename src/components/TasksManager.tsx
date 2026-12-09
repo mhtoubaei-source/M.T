@@ -103,7 +103,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
       domainId,
       priority,
       status,
-      dueDate: dueDate || getTodayISO(),
+      dueDate: dueDate.trim(),
       deliverable: deliverable.trim(),
       notes: notes.trim() || undefined,
       createdAt: editingTask ? editingTask.createdAt : getTodayISO(),
@@ -154,7 +154,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
       if (pWeight[a.priority] !== pWeight[b.priority]) {
         return pWeight[a.priority] - pWeight[b.priority];
       }
-      return a.dueDate.localeCompare(b.dueDate);
+      return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
     });
 
   return (
@@ -343,7 +343,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                ددلاین / تاریخ ({formatJalaliDate(dueDate)})
+                ددلاین / تاریخ ({dueDate ? formatJalaliDate(dueDate) : 'بدون تاریخ'})
               </label>
               <input
                 type="date"
@@ -560,7 +560,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                             : 'در انتظار'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>ددلاین: {formatJalaliDate(task.dueDate)}</span>
+                        <span>ددلاین: {task.dueDate ? formatJalaliDate(task.dueDate) : 'بدون تاریخ'}</span>
                       </div>
 
                       {task.notes && (

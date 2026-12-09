@@ -11,7 +11,8 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
+        includeManifestIcons: false,
         manifest: {
           id: '/',
           name: 'نظم‌یار — مدیریت برنامه، اهداف و زمان',
@@ -49,8 +50,6 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
@@ -130,14 +129,16 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+            const normalized = id.replace(/\\/g, '/');
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
               return 'react-vendor';
             }
-            if (id.includes('node_modules/lucide-react/')) {
+            if (normalized.includes('/node_modules/lucide-react/')) {
               return 'icons-vendor';
-            }
-            if (id.includes('node_modules/motion/') || id.includes('node_modules/framer-motion/')) {
-              return 'motion-vendor';
             }
           },
         },

@@ -164,7 +164,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = React.memo(({
         if (pWeight[a.priority] !== pWeight[b.priority]) {
           return pWeight[a.priority] - pWeight[b.priority];
         }
-        return a.dueDate.localeCompare(b.dueDate);
+        return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
       })
       .slice(0, 4);
   }, [db.tasks]);
@@ -688,7 +688,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = React.memo(({
                       {domainMap.get(task.domainId) ?? 'سایر'}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{formatJalaliShort(task.dueDate)}</span>
+                    <span>{task.dueDate ? formatJalaliShort(task.dueDate) : 'بدون تاریخ'}</span>
                   </div>
                 </article>
               ))}

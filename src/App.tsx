@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader } from './components/AppHeader';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { useOnlineStatus } from './hooks/usePWAInstall';
@@ -38,27 +39,46 @@ import {
 } from './utils/dateUtils';
 import { generateId } from './utils/formatters';
 
-const TasksManager = lazy(() =>
-  import('./components/TasksManager').then((m) => ({ default: m.TasksManager }))
-);
-const WeeklyScheduleBuilder = lazy(() =>
-  import('./components/WeeklyScheduleBuilder').then((m) => ({ default: m.WeeklyScheduleBuilder }))
-);
-const DailyPlannerBoard = lazy(() =>
-  import('./components/DailyPlannerBoard').then((m) => ({ default: m.DailyPlannerBoard }))
-);
-const SmartAssistantView = lazy(() =>
-  import('./components/SmartAssistantView').then((m) => ({ default: m.SmartAssistantView }))
-);
-const FinanceManager = lazy(() =>
-  import('./components/FinanceManager').then((m) => ({ default: m.FinanceManager }))
-);
-const ReportsView = lazy(() =>
-  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
-);
-const GeneralSettingsView = lazy(() =>
-  import('./components/GeneralSettingsView').then((m) => ({ default: m.GeneralSettingsView }))
-);
+const TAB_TITLES: Record<NavTab, string> = {
+  overview: 'داشبورد مرکزی',
+  tasks: 'اهداف و تسک‌ها',
+  schedule: 'برنامه هفتگی',
+  monitor: 'پایش برنامه',
+  assistant: 'دستیار هوشمند',
+  finance: 'مدیریت مالی',
+  reports: 'گزارش',
+  settings: 'تنظیمات عمومی',
+};
+
+function createLazyViews() {
+  return {
+    TasksManager: lazy(() =>
+      import('./components/TasksManager').then((m) => ({ default: m.TasksManager }))
+    ),
+    WeeklyScheduleBuilder: lazy(() =>
+      import('./components/WeeklyScheduleBuilder').then((m) => ({
+        default: m.WeeklyScheduleBuilder,
+      }))
+    ),
+    DailyPlannerBoard: lazy(() =>
+      import('./components/DailyPlannerBoard').then((m) => ({ default: m.DailyPlannerBoard }))
+    ),
+    SmartAssistantView: lazy(() =>
+      import('./components/SmartAssistantView').then((m) => ({ default: m.SmartAssistantView }))
+    ),
+    FinanceManager: lazy(() =>
+      import('./components/FinanceManager').then((m) => ({ default: m.FinanceManager }))
+    ),
+    ReportsView: lazy(() =>
+      import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+    ),
+    GeneralSettingsView: lazy(() =>
+      import('./components/GeneralSettingsView').then((m) => ({
+        default: m.GeneralSettingsView,
+      }))
+    ),
+  };
+}
 
 const FONT_MAP: Record<FontChoice, string> = {
   vazirmatn: '"Vazirmatn Variable", "Vazirmatn", system-ui, sans-serif',
@@ -118,10 +138,23 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [monitorDate, setMonitorDate] = useState<string>(() => getTodayISO());
-  const [storageWarning, setStorageWarning] = useState<string | null>(
-    initialLoad.status === 'corrupted_recovered' ? initialLoad.error ?? null : null
-  );
+  const [storageWarning, setStorageWarning] = useState<string | null>(() => {
+    if (
+      initialLoad.status === 'corrupted_recovered' ||
+      initialLoad.status === 'partial_recovered' ||
+      initialLoad.status === 'newer_version' ||
+      initialLoad.saveOk === false
+    ) {
+      return initialLoad.error ?? null;
+    }
+    return null;
+  });
   const [swUpdateHandler, setSwUpdateHandler] = useState<(() => Promise<void>) | null>(null);
+  const [lazyRetryNonce, setLazyRetryNonce] = useState(0);
+  const lazyViews = useMemo(() => createLazyViews(), [lazyRetryNonce]);
+  const handleRetryLazyChunk = useCallback(() => {
+    setLazyRetryNonce((n) => n + 1);
+  }, []);
 
   const isFirstMountDb = useRef(true);
   const isFirstMountSettings = useRef(true);
@@ -578,88 +611,94 @@ export default function App() {
           )}
 
           {activeTab !== 'overview' && (
-            <Suspense fallback={<TabLoadingFallback />}>
-              {activeTab === 'tasks' && (
-                <TasksManager
-                  domains={db.domains}
-                  tasks={db.tasks}
-                  onAddDomain={handleAddDomain}
-                  onUpdateDomain={handleUpdateDomain}
-                  onDeleteDomain={handleDeleteDomain}
-                  onSaveTask={handleSaveTask}
-                  onDeleteTask={handleDeleteTask}
-                  onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
-                />
-              )}
+            <ChunkErrorBoundary
+              sectionTitle={TAB_TITLES[activeTab]}
+              resetKey={`${activeTab}-${lazyRetryNonce}`}
+              onRetry={handleRetryLazyChunk}
+            >
+              <Suspense fallback={<TabLoadingFallback />}>
+                {activeTab === 'tasks' && (
+                  <lazyViews.TasksManager
+                    domains={db.domains}
+                    tasks={db.tasks}
+                    onAddDomain={handleAddDomain}
+                    onUpdateDomain={handleUpdateDomain}
+                    onDeleteDomain={handleDeleteDomain}
+                    onSaveTask={handleSaveTask}
+                    onDeleteTask={handleDeleteTask}
+                    onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
+                  />
+                )}
 
-              {activeTab === 'schedule' && (
-                <WeeklyScheduleBuilder
-                  domains={db.domains}
-                  blocks={db.blocks}
-                  onSaveBlocksBatch={handleSaveBlocksBatch}
-                  onSaveBlock={handleSaveBlock}
-                  onDeleteBlock={handleDeleteBlock}
-                  onOpenMonitorForDate={handleOpenMonitorForDate}
-                  onNavigate={setActiveTab}
-                />
-              )}
+                {activeTab === 'schedule' && (
+                  <lazyViews.WeeklyScheduleBuilder
+                    domains={db.domains}
+                    blocks={db.blocks}
+                    onSaveBlocksBatch={handleSaveBlocksBatch}
+                    onSaveBlock={handleSaveBlock}
+                    onDeleteBlock={handleDeleteBlock}
+                    onOpenMonitorForDate={handleOpenMonitorForDate}
+                    onNavigate={setActiveTab}
+                  />
+                )}
 
-              {activeTab === 'monitor' && (
-                <DailyPlannerBoard
-                  domains={db.domains}
-                  blocks={db.blocks}
-                  selectedDate={monitorDate}
-                  onSelectDate={setMonitorDate}
-                  onSaveBlock={handleSaveBlock}
-                  onDeleteBlock={handleDeleteBlock}
-                  onOpenSchedule={handleOpenSchedule}
-                  customDurationPresets={settings.customDurationPresets}
-                  customMissReasons={settings.customMissReasons}
-                  onAddCustomDuration={handleAddCustomDuration}
-                  onRemoveCustomDuration={handleRemoveCustomDuration}
-                  onAddCustomMissReason={handleAddCustomMissReason}
-                  onRemoveCustomMissReason={handleRemoveCustomMissReason}
-                />
-              )}
+                {activeTab === 'monitor' && (
+                  <lazyViews.DailyPlannerBoard
+                    domains={db.domains}
+                    blocks={db.blocks}
+                    selectedDate={monitorDate}
+                    onSelectDate={setMonitorDate}
+                    onSaveBlock={handleSaveBlock}
+                    onDeleteBlock={handleDeleteBlock}
+                    onOpenSchedule={handleOpenSchedule}
+                    customDurationPresets={settings.customDurationPresets}
+                    customMissReasons={settings.customMissReasons}
+                    onAddCustomDuration={handleAddCustomDuration}
+                    onRemoveCustomDuration={handleRemoveCustomDuration}
+                    onAddCustomMissReason={handleAddCustomMissReason}
+                    onRemoveCustomMissReason={handleRemoveCustomMissReason}
+                  />
+                )}
 
-              {activeTab === 'assistant' && (
-                <SmartAssistantView db={db} onNavigate={setActiveTab} />
-              )}
+                {activeTab === 'assistant' && (
+                  <lazyViews.SmartAssistantView db={db} onNavigate={setActiveTab} />
+                )}
 
-              {activeTab === 'finance' && (
-                <FinanceManager
-                  incomes={db.incomes}
-                  fixedCommitments={db.fixedCommitments}
-                  variableExpenses={db.variableExpenses}
-                  onSaveIncome={handleSaveIncome}
-                  onDeleteIncome={handleDeleteIncome}
-                  onSaveFixed={handleSaveFixed}
-                  onDeleteFixed={handleDeleteFixed}
-                  onToggleFixedPaid={handleToggleFixedPaid}
-                  onSaveVariable={handleSaveVariable}
-                  onDeleteVariable={handleDeleteVariable}
-                />
-              )}
+                {activeTab === 'finance' && (
+                  <lazyViews.FinanceManager
+                    incomes={db.incomes}
+                    fixedCommitments={db.fixedCommitments}
+                    variableExpenses={db.variableExpenses}
+                    onSaveIncome={handleSaveIncome}
+                    onDeleteIncome={handleDeleteIncome}
+                    onSaveFixed={handleSaveFixed}
+                    onDeleteFixed={handleDeleteFixed}
+                    onToggleFixedPaid={handleToggleFixedPaid}
+                    onSaveVariable={handleSaveVariable}
+                    onDeleteVariable={handleDeleteVariable}
+                  />
+                )}
 
-              {activeTab === 'reports' && (
-                <ReportsView
-                  db={db}
-                  onOpenMonitorForDate={handleOpenMonitorForDate}
-                />
-              )}
+                {activeTab === 'reports' && (
+                  <lazyViews.ReportsView
+                    db={db}
+                    onOpenMonitorForDate={handleOpenMonitorForDate}
+                  />
+                )}
 
-              {activeTab === 'settings' && (
-                <GeneralSettingsView
-                  settings={settings}
-                  onUpdateSettings={setSettings}
-                  deviceProfile={deviceProfile}
-                  db={db}
-                  onImportDatabase={handleImportDatabase}
-                  onClearAllData={handleClearSampleData}
-                  onRestoreSampleData={handleRestoreSampleData}
-                />
-              )}
-            </Suspense>
+                {activeTab === 'settings' && (
+                  <lazyViews.GeneralSettingsView
+                    settings={settings}
+                    onUpdateSettings={setSettings}
+                    deviceProfile={deviceProfile}
+                    db={db}
+                    onImportDatabase={handleImportDatabase}
+                    onClearAllData={handleClearSampleData}
+                    onRestoreSampleData={handleRestoreSampleData}
+                  />
+                )}
+              </Suspense>
+            </ChunkErrorBoundary>
           )}
         </div>
       </main>

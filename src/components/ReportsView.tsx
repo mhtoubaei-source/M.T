@@ -29,9 +29,7 @@ import {
   exportFinanceCSV,
 } from '../utils/exportUtils';
 
-const HeatmapCalendarView = lazy(() =>
-  import('./HeatmapCalendarView').then((m) => ({ default: m.HeatmapCalendarView }))
-);
+import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import {
   formatCurrency,
   formatMinutesToPersian,
@@ -55,6 +53,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
   const [timeframe, setTimeframe] = useState<ReportTimeframe>('weekly');
   const [referenceDate, setReferenceDate] = useState<string>(getTodayISO());
   const [blockListTab, setBlockListTab] = useState<'all' | 'done' | 'missed'>('all');
+  const [heatmapRetryNonce, setHeatmapRetryNonce] = useState(0);
+  const LazyHeatmapCalendar = useMemo(
+    () =>
+      lazy(() =>
+        import('./HeatmapCalendarView').then((m) => ({ default: m.HeatmapCalendarView }))
+      ),
+    [heatmapRetryNonce]
+  );
 
   const todayISO = getTodayISO();
   const domainMap = useMemo(
@@ -816,19 +822,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
 
       {/* SECTION 2: EMBEDDED JALALI HEATMAP CALENDAR */}
       <section aria-label="تقویم حرارتی عملکرد">
-        <Suspense
-          fallback={
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 text-center text-xs text-slate-500 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-400">
-              در حال بارگذاری تقویم حرارتی...
-            </div>
-          }
+        <ChunkErrorBoundary
+          sectionTitle="تقویم حرارتی عملکرد"
+          resetKey={String(heatmapRetryNonce)}
+          onRetry={() => setHeatmapRetryNonce((n) => n + 1)}
         >
-          <HeatmapCalendarView
-            db={db}
-            onOpenMonitorForDate={onOpenMonitorForDate}
-            embedded
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 text-center text-xs text-slate-500 dark:border-[#334155] dark:bg-[#1E293B] dark:text-slate-400">
+                در حال بارگذاری تقویم حرارتی...
+              </div>
+            }
+          >
+            <LazyHeatmapCalendar
+              db={db}
+              onOpenMonitorForDate={onOpenMonitorForDate}
+              embedded
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       </section>
 
       {/* SECTION 3: FINANCIAL REPORT DETAILS */}

@@ -15,23 +15,42 @@ import {
   TaskStatus,
   VariableExpense,
 } from '../types';
-import { getTodayISO } from '../utils/dateUtils';
 
 export const STORAGE_KEY = 'nazmyar_app_db_v1';
 export const CORRUPTED_BACKUP_KEY = 'nazmyar_corrupted_backup_v1';
+export const MIGRATION_BACKUP_KEY = 'nazmyar_migration_backup_v1';
+export const NEWER_VERSION_BACKUP_KEY = 'nazmyar_newer_version_backup_v1';
 export const SETTINGS_KEY = 'nazmyar_settings_v1';
 export const CURRENT_DB_VERSION = 2;
 
 export interface SaveResult {
   ok: boolean;
   quotaExceeded?: boolean;
+  versionConflict?: boolean;
   error?: string;
 }
 
+export type DatabaseLoadStatus =
+  | 'ok'
+  | 'migrated'
+  | 'initialized'
+  | 'corrupted_recovered'
+  | 'partial_recovered'
+  | 'newer_version';
+
 export interface DatabaseLoadResult {
   db: AppDatabase;
-  status: 'ok' | 'migrated' | 'initialized' | 'corrupted_recovered';
+  status: DatabaseLoadStatus;
+  saveOk?: boolean;
+  quotaExceeded?: boolean;
+  warnings?: string[];
   error?: string;
+}
+
+export interface SanitizeResult {
+  db: AppDatabase;
+  warnings: string[];
+  droppedCount: number;
 }
 
 const VALID_DOMAIN_COLORS = new Set<DomainCategory['color']>([
@@ -48,8 +67,9 @@ const VALID_CARD_STATES = new Set<CardThrowState>(['pending', 'done', 'missed'])
 const VALID_EXPENSE_NECESSITY = new Set<ExpenseNecessity>(['essential', 'discretionary']);
 const VALID_COMMITMENT_STATUS = new Set<CommitmentStatus>(['paid', 'pending']);
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const HHMM_RE = /^([01]?\d|2[0-4]):([0-5]\d)$/;
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+// Standard 24-hour clock strictly 00:00 .. 23:59 (24:00 and 24:59 are NOT accepted as regular times)
+const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
@@ -72,40 +92,118 @@ function cleanNumber(val: unknown, fallback: number, min: number, max: number): 
   return Math.max(min, Math.min(max, num));
 }
 
-function cleanISODate(val: unknown, fallback: string): string {
-  if (typeof val === 'string' && ISO_DATE_RE.test(val.trim())) {
-    return val.trim();
-  }
-  return fallback;
+export function isValidISODate(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  const match = ISO_DATE_RE.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === day
+  );
 }
 
-function cleanHHMM(val: unknown, fallback: string): string {
-  if (typeof val === 'string') {
-    const trimmed = val.trim();
-    if (HHMM_RE.test(trimmed)) {
-      const [h, m] = trimmed.split(':').map(Number);
-      const clampedH = Math.max(1, Math.min(24, h));
-      return `${String(clampedH).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-    }
-  }
-  return fallback;
+export function cleanISODate(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (trimmed === '') return '';
+  return isValidISODate(trimmed) ? trimmed : '';
 }
 
-export function sanitizeDatabase(
+export function isValidTimeHHMM(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  return HHMM_RE.test(val.trim());
+}
+
+export function cleanHHMM(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  const match = HHMM_RE.exec(trimmed);
+  if (!match) return '';
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function validateAndCleanDateField(
+  rawVal: unknown,
+  label: string,
+  warnings: string[]
+): string {
+  if (rawVal === undefined || rawVal === null) return '';
+  if (typeof rawVal !== 'string') {
+    warnings.push(`مقدار غیررشته‌ای تاریخ در ${label} شناسایی شد.`);
+    return '';
+  }
+  const trimmed = rawVal.trim();
+  if (trimmed === '') return '';
+  if (!isValidISODate(trimmed)) {
+    warnings.push(`تاریخ نامعتبر «${trimmed}» در ${label} شناسایی شد.`);
+    return '';
+  }
+  return trimmed;
+}
+
+function validateAndCleanTimeField(
+  rawVal: unknown,
+  label: string,
+  warnings: string[]
+): string {
+  if (rawVal === undefined || rawVal === null) return '';
+  if (typeof rawVal !== 'string') {
+    warnings.push(`مقدار غیررشته‌ای ساعت در ${label} شناسایی شد.`);
+    return '';
+  }
+  const trimmed = rawVal.trim();
+  if (trimmed === '') return '';
+  const cleaned = cleanHHMM(trimmed);
+  if (!cleaned) {
+    warnings.push(`ساعت نامعتبر «${trimmed}» در ${label} شناسایی شد.`);
+    return '';
+  }
+  return cleaned;
+}
+
+function safeBackupRaw(key: string, raw: string): void {
+  try {
+    localStorage.setItem(key, raw);
+  } catch {
+    // Best-effort emergency backup
+  }
+}
+
+export function sanitizeDatabaseDetailed(
   raw: unknown,
-  options?: { preserveEmptyDomains?: boolean }
-): AppDatabase | null {
+  options?: { preserveEmptyDomains?: boolean; preserveVersion?: boolean }
+): SanitizeResult | null {
   if (!isRecord(raw)) return null;
 
-  const fallbackToday = getTodayISO();
+  const warnings: string[] = [];
+  let droppedCount = 0;
 
   const rawDomains = Array.isArray(raw.domains) ? raw.domains : [];
+  if (raw.domains !== undefined && !Array.isArray(raw.domains)) {
+    warnings.push('ساختار فهرست حوزه‌ها نامعتبر بود.');
+  }
   const domains: DomainCategory[] = [];
   for (const item of rawDomains) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const name = cleanString(item.name, '', 120);
-    if (!id || !name) continue;
+    if (!id || !name) {
+      droppedCount += 1;
+      continue;
+    }
     const color = VALID_DOMAIN_COLORS.has(item.color as DomainCategory['color'])
       ? (item.color as DomainCategory['color'])
       : 'slate';
@@ -125,12 +223,21 @@ export function sanitizeDatabase(
       : [...DEFAULT_DOMAINS];
 
   const rawTasks = Array.isArray(raw.tasks) ? raw.tasks : [];
+  if (raw.tasks !== undefined && !Array.isArray(raw.tasks)) {
+    warnings.push('ساختار فهرست وظایف نامعتبر بود.');
+  }
   const tasks: TaskItem[] = [];
   for (const item of rawTasks) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const title = cleanString(item.title, '', 200);
-    if (!id || !title) continue;
+    if (!id || !title) {
+      droppedCount += 1;
+      continue;
+    }
     tasks.push({
       id,
       title,
@@ -141,20 +248,29 @@ export function sanitizeDatabase(
       status: VALID_TASK_STATUSES.has(item.status as TaskStatus)
         ? (item.status as TaskStatus)
         : 'pending',
-      dueDate: cleanISODate(item.dueDate, fallbackToday),
+      dueDate: validateAndCleanDateField(item.dueDate, `وظیفه «${title}»`, warnings),
       deliverable: cleanString(item.deliverable, '', 300),
       notes: cleanOptionalString(item.notes, 1000),
-      createdAt: cleanISODate(item.createdAt, fallbackToday),
+      createdAt: validateAndCleanDateField(item.createdAt, `تاریخ ایجاد «${title}»`, warnings),
     });
   }
 
   const rawBlocks = Array.isArray(raw.blocks) ? raw.blocks : [];
+  if (raw.blocks !== undefined && !Array.isArray(raw.blocks)) {
+    warnings.push('ساختار فهرست برنامه‌های روزانه نامعتبر بود.');
+  }
   const blocks: DailyBlock[] = [];
   for (const item of rawBlocks) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const title = cleanString(item.title, '', 200);
-    if (!id || !title) continue;
+    if (!id || !title) {
+      droppedCount += 1;
+      continue;
+    }
 
     const state = VALID_CARD_STATES.has(item.state as CardThrowState)
       ? (item.state as CardThrowState)
@@ -171,11 +287,11 @@ export function sanitizeDatabase(
 
     blocks.push({
       id,
-      date: cleanISODate(item.date, fallbackToday),
+      date: validateAndCleanDateField(item.date, `برنامه «${title}»`, warnings),
       title,
       domainId: cleanString(item.domainId, finalDomains[0]?.id ?? 'academic', 80),
-      startTime: cleanHHMM(item.startTime, '08:00'),
-      endTime: cleanHHMM(item.endTime, '09:00'),
+      startTime: validateAndCleanTimeField(item.startTime, `شروع «${title}»`, warnings),
+      endTime: validateAndCleanTimeField(item.endTime, `پایان «${title}»`, warnings),
       targetMinutes: Math.round(cleanNumber(item.targetMinutes, 60, 0, 1440)),
       isUnplanned: Boolean(item.isUnplanned),
       linkedTaskId: cleanOptionalString(item.linkedTaskId, 80),
@@ -191,28 +307,49 @@ export function sanitizeDatabase(
   }
 
   const rawIncomes = Array.isArray(raw.incomes) ? raw.incomes : [];
+  if (raw.incomes !== undefined && !Array.isArray(raw.incomes)) {
+    warnings.push('ساختار فهرست درآمدها نامعتبر بود.');
+  }
   const incomes: IncomeEntry[] = [];
   for (const item of rawIncomes) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const source = cleanString(item.source, '', 200);
-    if (!id || !source) continue;
+    if (!id || !source) {
+      droppedCount += 1;
+      continue;
+    }
     incomes.push({
       id,
       source,
       amount: Math.round(cleanNumber(item.amount, 0, 0, 1e14)),
-      date: cleanISODate(item.date, fallbackToday),
+      date: validateAndCleanDateField(item.date, `درآمد «${source}»`, warnings),
       description: cleanString(item.description, '', 500),
     });
   }
 
   const rawFixed = Array.isArray(raw.fixedCommitments) ? raw.fixedCommitments : [];
+  if (raw.fixedCommitments !== undefined && !Array.isArray(raw.fixedCommitments)) {
+    warnings.push('ساختار تعهدات ثابت نامعتبر بود.');
+  }
   const fixedCommitments: FixedCommitment[] = [];
   for (const item of rawFixed) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const title = cleanString(item.title, '', 200);
-    if (!id || !title) continue;
+    if (!id || !title) {
+      droppedCount += 1;
+      continue;
+    }
+    const lastPaidDate = item.lastPaidDate
+      ? validateAndCleanDateField(item.lastPaidDate, `پرداخت «${title}»`, warnings)
+      : undefined;
     fixedCommitments.push({
       id,
       title,
@@ -222,23 +359,32 @@ export function sanitizeDatabase(
       status: VALID_COMMITMENT_STATUS.has(item.status as CommitmentStatus)
         ? (item.status as CommitmentStatus)
         : 'pending',
-      lastPaidDate: item.lastPaidDate ? cleanISODate(item.lastPaidDate, fallbackToday) : undefined,
+      lastPaidDate: lastPaidDate || undefined,
       notes: cleanOptionalString(item.notes, 500),
     });
   }
 
   const rawVariable = Array.isArray(raw.variableExpenses) ? raw.variableExpenses : [];
+  if (raw.variableExpenses !== undefined && !Array.isArray(raw.variableExpenses)) {
+    warnings.push('ساختار هزینه‌های متغیر نامعتبر بود.');
+  }
   const variableExpenses: VariableExpense[] = [];
   for (const item of rawVariable) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
     const id = cleanString(item.id, '', 80);
     const title = cleanString(item.title, '', 200);
-    if (!id || !title) continue;
+    if (!id || !title) {
+      droppedCount += 1;
+      continue;
+    }
     variableExpenses.push({
       id,
       title,
       amount: Math.round(cleanNumber(item.amount, 0, 0, 1e14)),
-      date: cleanISODate(item.date, fallbackToday),
+      date: validateAndCleanDateField(item.date, `هزینه «${title}»`, warnings),
       category: cleanString(item.category, 'سایر', 100),
       necessity: VALID_EXPENSE_NECESSITY.has(item.necessity as ExpenseNecessity)
         ? (item.necessity as ExpenseNecessity)
@@ -247,16 +393,50 @@ export function sanitizeDatabase(
     });
   }
 
+  if (droppedCount > 0) {
+    warnings.unshift(`${droppedCount} ردیف ناقص (بدون شناسه یا عنوان معتبر) شناسایی شد.`);
+  }
+
+  const preservedVersion =
+    options?.preserveVersion && typeof raw.version === 'number' && Number.isFinite(raw.version)
+      ? raw.version
+      : CURRENT_DB_VERSION;
+
   return {
-    version: CURRENT_DB_VERSION,
-    hasSampleData: Boolean(raw.hasSampleData),
-    domains: finalDomains,
-    tasks,
-    blocks,
-    incomes,
-    fixedCommitments,
-    variableExpenses,
+    db: {
+      version: preservedVersion,
+      hasSampleData: Boolean(raw.hasSampleData),
+      domains: finalDomains,
+      tasks,
+      blocks,
+      incomes,
+      fixedCommitments,
+      variableExpenses,
+    },
+    warnings,
+    droppedCount,
   };
+}
+
+export function sanitizeDatabase(
+  raw: unknown,
+  options?: { preserveEmptyDomains?: boolean }
+): AppDatabase | null {
+  return sanitizeDatabaseDetailed(raw, options)?.db ?? null;
+}
+
+function getStoredDbVersion(): number | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (isRecord(parsed) && typeof parsed.version === 'number' && Number.isFinite(parsed.version)) {
+      return parsed.version;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function loadDatabaseWithStatus(): DatabaseLoadResult {
@@ -265,37 +445,79 @@ export function loadDatabaseWithStatus(): DatabaseLoadResult {
     if (!raw) {
       const sample = createSampleDatabase();
       sample.version = CURRENT_DB_VERSION;
-      saveDatabase(sample);
-      return { db: sample, status: 'initialized' };
+      const saveRes = saveDatabase(sample);
+      return {
+        db: sample,
+        status: 'initialized',
+        saveOk: saveRes.ok,
+        quotaExceeded: saveRes.quotaExceeded,
+        error: saveRes.ok ? undefined : saveRes.error,
+      };
     }
 
     const parsed = JSON.parse(raw) as unknown;
-    const rawVersion = isRecord(parsed) && typeof parsed.version === 'number' ? parsed.version : 1;
-    const sanitized = sanitizeDatabase(parsed);
-    if (!sanitized) {
-      try {
-        localStorage.setItem(CORRUPTED_BACKUP_KEY, raw);
-      } catch {
-        // Best-effort emergency backup
-      }
+    const rawVersion =
+      isRecord(parsed) && typeof parsed.version === 'number' && Number.isFinite(parsed.version)
+        ? parsed.version
+        : 1;
+
+    if (rawVersion > CURRENT_DB_VERSION) {
+      safeBackupRaw(NEWER_VERSION_BACKUP_KEY, raw);
+      safeBackupRaw(CORRUPTED_BACKUP_KEY, raw);
+      const result = sanitizeDatabaseDetailed(parsed, { preserveVersion: true });
+      const safeDb = result?.db ?? { ...createEmptyDatabase(), version: rawVersion };
+      return {
+        db: safeDb,
+        status: 'newer_version',
+        saveOk: false,
+        warnings: result?.warnings,
+        error: `نسخه داده‌های ذخیره‌شده (v${rawVersion}) جدیدتر از نسخه فعلی برنامه (v${CURRENT_DB_VERSION}) است. برای جلوگیری از تخریب داده‌ها، بازنویسی خودکار انجام نشد و نسخه پشتیبان نگهداری شد.`,
+      };
+    }
+
+    const result = sanitizeDatabaseDetailed(parsed);
+    if (!result) {
+      safeBackupRaw(CORRUPTED_BACKUP_KEY, raw);
       return {
         db: createEmptyDatabase(),
         status: 'corrupted_recovered',
-        error: 'ساختار داده‌های ذخیره‌شده آسیب دیده بود؛ نسخه خام پشتیبان نگهداری شد.',
+        saveOk: false,
+        error: 'ساختار داده‌های ذخیره‌شده آسیب دیده بود؛ نسخه خام قبلی برای بازیابی نگهداری شد.',
+      };
+    }
+
+    if (result.droppedCount > 0 || result.warnings.length > 0) {
+      safeBackupRaw(CORRUPTED_BACKUP_KEY, raw);
+      if (rawVersion < CURRENT_DB_VERSION) {
+        safeBackupRaw(MIGRATION_BACKUP_KEY, raw);
+      }
+      return {
+        db: result.db,
+        status: 'partial_recovered',
+        saveOk: false,
+        warnings: result.warnings,
+        error: `برخی داده‌های ذخیره‌شده ناقص یا دارای تاریخ/ساعت نامعتبر بودند و نسخه خام در پشتیبان محلی ذخیره شد: ${result.warnings[0]}`,
       };
     }
 
     if (rawVersion < CURRENT_DB_VERSION) {
-      saveDatabase(sanitized);
-      return { db: sanitized, status: 'migrated' };
+      safeBackupRaw(MIGRATION_BACKUP_KEY, raw);
+      const saveRes = saveDatabase(result.db);
+      return {
+        db: result.db,
+        status: 'migrated',
+        saveOk: saveRes.ok,
+        quotaExceeded: saveRes.quotaExceeded,
+        error: saveRes.ok ? undefined : saveRes.error,
+      };
     }
 
-    return { db: sanitized, status: 'ok' };
+    return { db: result.db, status: 'ok', saveOk: true };
   } catch {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        localStorage.setItem(CORRUPTED_BACKUP_KEY, raw);
+        safeBackupRaw(CORRUPTED_BACKUP_KEY, raw);
       }
     } catch {
       // Best-effort emergency backup
@@ -303,6 +525,7 @@ export function loadDatabaseWithStatus(): DatabaseLoadResult {
     return {
       db: createEmptyDatabase(),
       status: 'corrupted_recovered',
+      saveOk: false,
       error: 'خواندن داده‌های محلی با خطا مواجه شد؛ نسخه خام قبلی برای بازیابی نگهداری شد.',
     };
   }
@@ -312,8 +535,29 @@ export function loadDatabase(): AppDatabase {
   return loadDatabaseWithStatus().db;
 }
 
-export function saveDatabase(db: AppDatabase): SaveResult {
+export function saveDatabase(
+  db: AppDatabase,
+  options?: { allowNewerVersionOverwrite?: boolean }
+): SaveResult {
   try {
+    if (!options?.allowNewerVersionOverwrite) {
+      if (db.version > CURRENT_DB_VERSION) {
+        return {
+          ok: false,
+          versionConflict: true,
+          error: `امکان ذخیره خودکار روی نسخه جدیدتر دیتابیس (v${db.version}) بدون تایید بازگردانی/پشتیبان وجود ندارد.`,
+        };
+      }
+      const existingVersion = getStoredDbVersion();
+      if (existingVersion !== null && existingVersion > CURRENT_DB_VERSION) {
+        return {
+          ok: false,
+          versionConflict: true,
+          error: `در حافظه محلی نسخه جدیدتر دیتابیس (v${existingVersion}) وجود دارد و برای جلوگیری از downgrade بازنویسی نشد.`,
+        };
+      }
+    }
+
     const payload = JSON.stringify({
       ...db,
       version: CURRENT_DB_VERSION,
@@ -342,7 +586,7 @@ export function resetToEmptyDatabase(): { db: AppDatabase; saveResult: SaveResul
     ...createEmptyDatabase(),
     version: CURRENT_DB_VERSION,
   };
-  const saveResult = saveDatabase(empty);
+  const saveResult = saveDatabase(empty, { allowNewerVersionOverwrite: true });
   return { db: empty, saveResult };
 }
 
@@ -351,7 +595,7 @@ export function resetToSampleDatabase(): { db: AppDatabase; saveResult: SaveResu
     ...createSampleDatabase(),
     version: CURRENT_DB_VERSION,
   };
-  const saveResult = saveDatabase(sample);
+  const saveResult = saveDatabase(sample, { allowNewerVersionOverwrite: true });
   return { db: sample, saveResult };
 }
 
