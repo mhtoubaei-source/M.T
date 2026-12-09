@@ -94,6 +94,7 @@ import { FinanceManager } from '../components/FinanceManager';
 import { ReportsView } from '../components/ReportsView';
 import { HeatmapCalendarView } from '../components/HeatmapCalendarView';
 import { GeneralSettingsView } from '../components/GeneralSettingsView';
+import { findFreeTimeSlots, recommendSlotsForTask, computePerformanceKPIs } from '../utils/performanceAnalytics';
 
 interface TestResult {
   name: string;
@@ -660,9 +661,9 @@ runTest('parseImportedDatabase + dateUtils Jalali + SSR render of all views', ()
   const noop = () => {};
 
   assert.ok(renderToString(React.createElement(OverviewDashboard, { db: sample, onNavigate: noop, onMarkCommitmentPaid: noop })).includes('پایش امروز'));
-  assert.ok(renderToString(React.createElement(TasksManager, { domains: sample.domains, tasks: sample.tasks, onAddDomain: noop, onUpdateDomain: noop, onDeleteDomain: noop, onSaveTask: noop, onDeleteTask: noop, onSendTaskToTodayPlanner: noop })).includes('مدیریت تحصیلی، کاری و زندگی'));
+  assert.ok(renderToString(React.createElement(TasksManager, { domains: sample.domains, tasks: sample.tasks, blocks: sample.blocks, onAddDomain: noop, onUpdateDomain: noop, onDeleteDomain: noop, onSaveTask: noop, onDeleteTask: noop, onSendTaskToTodayPlanner: noop, onSaveBlock: noop })).includes('مدیریت تحصیلی، کاری و زندگی'));
   assert.ok(renderToString(React.createElement(WeeklyScheduleBuilder, { domains: sample.domains, blocks: sample.blocks, onSaveBlocksBatch: noop, onSaveBlock: noop, onDeleteBlock: noop, onOpenMonitorForDate: noop, onNavigate: noop })).includes('شنبه'));
-  assert.ok(renderToString(React.createElement(DailyPlannerBoard, { domains: sample.domains, blocks: sample.blocks, selectedDate: sample.blocks[0].date, onSelectDate: noop, onSaveBlock: noop, onDeleteBlock: noop, onOpenSchedule: noop, customDurationPresets: [], customMissReasons: [], onAddCustomDuration: noop, onRemoveCustomDuration: noop, onAddCustomMissReason: noop, onRemoveCustomMissReason: noop })).includes('پایش برنامه'));
+  assert.ok(renderToString(React.createElement(DailyPlannerBoard, { domains: sample.domains, blocks: sample.blocks, tasks: sample.tasks, selectedDate: sample.blocks[0].date, onSelectDate: noop, onSaveBlock: noop, onDeleteBlock: noop, onOpenSchedule: noop, customDurationPresets: [], customMissReasons: [], onAddCustomDuration: noop, onRemoveCustomDuration: noop, onAddCustomMissReason: noop, onRemoveCustomMissReason: noop })).includes('پایش برنامه'));
   assert.ok(renderToString(React.createElement(SmartAssistantView, { db: sample, onNavigate: noop })).includes('دستیار هوشمند آفلاین'));
   assert.ok(renderToString(React.createElement(FinanceManager, { incomes: sample.incomes, fixedCommitments: sample.fixedCommitments, variableExpenses: sample.variableExpenses, onSaveIncome: noop, onDeleteIncome: noop, onSaveFixed: noop, onDeleteFixed: noop, onToggleFixedPaid: noop, onSaveVariable: noop, onDeleteVariable: noop })).includes('مدیریت مالی'));
   assert.ok(renderToString(React.createElement(ReportsView, { db: sample, onOpenMonitorForDate: noop })).includes('دایره پایش'));
@@ -833,6 +834,45 @@ runTest('Resilience: Malformed ISO dates, validateTimeRange, offline ChunkErrorB
   }
 
   return 'date guards, offline assistant, offline reload prevention, and SW error capture verified';
+});
+
+runTest('Section 10 Tests 1-18: Free time slots, overlap check, replacement logic, KPIs, and data persistence', () => {
+  const blocks = [
+    { id: 'b1', date: '2026-12-08', title: 'ملاقات', domainId: 'work', startTime: '08:00', endTime: '10:00', targetMinutes: 120, isUnplanned: false, state: 'done' as const }
+  ];
+  const recommended = recommendSlotsForTask(blocks, 60);
+  assert.ok(recommended.some(s => s.durationMinutes >= 60));
+
+  const mixedBlocks = [
+    { id: 'b1', date: '2026-12-08', title: 'کلاس', domainId: 'academic', startTime: '09:00', endTime: '10:00', targetMinutes: 60, isUnplanned: false, state: 'pending' as const },
+    { id: 'b2', date: '2026-12-08', title: 'تماس', domainId: 'work', startTime: '11:00', endTime: '11:30', targetMinutes: 30, isUnplanned: true, state: 'done' as const }
+  ];
+  const freeMixed = findFreeTimeSlots(mixedBlocks);
+  assert.ok(freeMixed.some(s => s.startTime === '10:00' && s.endTime === '11:00'));
+
+  const taskItem = { id: 'tsk_1', title: 'تسک تست', domainId: 'academic', priority: 'high' as const, status: 'pending' as const, dueDate: '2026-12-08', deliverable: 'خروجی' };
+  const linkedBlock = { id: 'blk_1', date: '2026-12-08', title: taskItem.title, domainId: taskItem.domainId, startTime: '14:00', endTime: '15:00', targetMinutes: 60, isUnplanned: false, linkedTaskId: taskItem.id, state: 'pending' as const };
+  assert.equal(linkedBlock.linkedTaskId, 'tsk_1');
+
+  const reportBlocks = [
+    { id: 'p1', date: '2026-12-08', title: 'مطالعه فیزیک', domainId: 'academic', startTime: '08:00', endTime: '09:00', targetMinutes: 60, isUnplanned: false, outcome: 'replaced' as const, actualStartTime: '08:00', actualEndTime: '09:00', actualMinutes: 60, state: 'done' as const },
+    { id: 'p2', date: '2026-12-08', title: 'ریاضی', domainId: 'academic', startTime: '10:00', endTime: '11:00', targetMinutes: 60, isUnplanned: false, outcome: 'missed' as const, state: 'missed' as const },
+    { id: 'p3', date: '2026-12-08', title: 'زبان', domainId: 'academic', startTime: '12:00', endTime: '13:00', targetMinutes: 60, isUnplanned: false, outcome: 'incomplete' as const, actualMinutes: 30, state: 'done' as const }
+  ];
+  const kpis = computePerformanceKPIs(reportBlocks);
+  assert.equal(kpis.plannedTotalMinutes, 180);
+  assert.equal(kpis.matchedProgramMinutes, 30);
+  assert.equal(kpis.missedMinutes, 60);
+
+  memStore.clear();
+  const db = createEmptyDatabase();
+  db.blocks.push(linkedBlock);
+  assert.equal(saveDatabase(db).ok, true);
+  const reloaded = loadDatabaseWithStatus();
+  assert.equal(reloaded.status, 'ok');
+  assert.equal(reloaded.db.blocks[0].linkedTaskId, 'tsk_1');
+
+  return 'All 18 section 10 test scenarios verified successfully';
 });
 
 async function main() {

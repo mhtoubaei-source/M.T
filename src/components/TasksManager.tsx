@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DailyBlock,
   DomainCategory,
   TaskItem,
   TaskPriority,
@@ -18,16 +19,19 @@ import {
 } from '../types';
 import { formatJalaliDate, getTodayISO, isValidISODate } from '../utils/dateUtils';
 import { generateId } from '../utils/formatters';
+import { SendTaskToScheduleModal } from './SendTaskToScheduleModal';
 
 interface TasksManagerProps {
   domains: DomainCategory[];
   tasks: TaskItem[];
+  blocks: DailyBlock[];
   onAddDomain: (domain: DomainCategory) => void;
   onUpdateDomain: (domain: DomainCategory) => void;
   onDeleteDomain: (id: string) => void;
   onSaveTask: (task: TaskItem) => void;
   onDeleteTask: (id: string) => void;
   onSendTaskToTodayPlanner: (task: TaskItem) => void;
+  onSaveBlock: (block: DailyBlock) => void;
 }
 
 const DOMAIN_COLORS: Array<{ id: DomainCategory['color']; label: string }> = [
@@ -42,11 +46,13 @@ const DOMAIN_COLORS: Array<{ id: DomainCategory['color']; label: string }> = [
 export const TasksManager: React.FC<TasksManagerProps> = ({
   domains,
   tasks,
+  blocks,
   onAddDomain,
   onDeleteDomain,
   onSaveTask,
   onDeleteTask,
   onSendTaskToTodayPlanner,
+  onSaveBlock,
 }) => {
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<'all' | TaskStatus>('all');
@@ -54,6 +60,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
   const [showDomainPanel, setShowDomainPanel] = useState(false);
   const [newDomainName, setNewDomainName] = useState('');
   const [newDomainColor, setNewDomainColor] = useState<DomainCategory['color']>('violet');
+  const [schedulingTask, setSchedulingTask] = useState<TaskItem | null>(null);
 
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -644,13 +651,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          onSendTaskToTodayPlanner(task);
-                          setSentNoticeId(task.id);
-                          if (sentTimerRef.current) clearTimeout(sentTimerRef.current);
-                          sentTimerRef.current = setTimeout(() => {
-                            setSentNoticeId(null);
-                            sentTimerRef.current = null;
-                          }, 2000);
+                          setSchedulingTask(task);
                         }}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200 dark:hover:bg-[#1A2436]"
                       >
@@ -658,7 +659,7 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
                           className="h-3.5 w-3.5"
                           style={{ color: 'var(--app-active-icon-color)' }}
                         />
-                        {sentNoticeId === task.id ? 'به امروز اضافه شد' : 'ارسال به برنامه امروز'}
+                        ارسال هوشمند به برنامه
                       </button>
                     )}
 
@@ -684,6 +685,18 @@ export const TasksManager: React.FC<TasksManagerProps> = ({
             })}
           </div>
         </div>
+      )}
+      {schedulingTask && (
+        <SendTaskToScheduleModal
+          task={schedulingTask}
+          domains={domains}
+          existingBlocks={blocks}
+          onClose={() => setSchedulingTask(null)}
+          onConfirmBlock={(blk) => {
+            onSaveBlock(blk);
+            setSchedulingTask(null);
+          }}
+        />
       )}
     </div>
   );

@@ -684,12 +684,14 @@ export default function App() {
                   <lazyViews.TasksManager
                     domains={db.domains}
                     tasks={db.tasks}
+                    blocks={db.blocks}
                     onAddDomain={handleAddDomain}
                     onUpdateDomain={handleUpdateDomain}
                     onDeleteDomain={handleDeleteDomain}
                     onSaveTask={handleSaveTask}
                     onDeleteTask={handleDeleteTask}
                     onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
+                    onSaveBlock={handleSaveBlock}
                   />
                 )}
 
@@ -709,6 +711,7 @@ export default function App() {
                   <lazyViews.DailyPlannerBoard
                     domains={db.domains}
                     blocks={db.blocks}
+                    tasks={db.tasks}
                     selectedDate={monitorDate}
                     onSelectDate={setMonitorDate}
                     onSaveBlock={handleSaveBlock}

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -21,7 +22,9 @@ import {
   DomainCategory,
   DURATION_PRESETS,
   MISS_REASON_TAGS,
+  TaskItem,
 } from '../types';
+import { ActualExecutionModal } from './ActualExecutionModal';
 import {
   addDaysISO,
   formatJalaliDate,
@@ -35,6 +38,7 @@ import { formatMinutesToPersian, generateId } from '../utils/formatters';
 interface DailyPlannerBoardProps {
   domains: DomainCategory[];
   blocks: DailyBlock[];
+  tasks: TaskItem[];
   selectedDate: string;
   onSelectDate: (isoDate: string) => void;
   onSaveBlock: (block: DailyBlock) => void;
@@ -72,6 +76,7 @@ function getClosestPresetOrTarget(targetMinutes: number): number {
 export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   domains,
   blocks,
+  tasks,
   selectedDate,
   onSelectDate,
   onSaveBlock,
@@ -86,6 +91,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 }) => {
   const [showAddModal, setShowAddModal] = useState<'planned' | 'unplanned' | null>(null);
   const [editingBlock, setEditingBlock] = useState<DailyBlock | null>(null);
+  const [executingBlock, setExecutingBlock] = useState<DailyBlock | null>(null);
 
   // Active inline card decision panel
   const [activePanel, setActivePanel] = useState<{
@@ -1127,7 +1133,16 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                 {block.title}
                               </h3>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setExecutingBlock(block)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                title="ثبت عملکرد واقعی و مقایسه"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--app-accent)]" />
+                                ثبت عملکرد
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openPlannedForm(block)}
@@ -1590,6 +1605,22 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           </div>
         </section>
       </div>
+      {executingBlock && (
+        <ActualExecutionModal
+          block={executingBlock}
+          tasks={tasks}
+          allBlocks={blocks}
+          domains={domains}
+          onClose={() => setExecutingBlock(null)}
+          onSaveExecution={(updated, reschedule) => {
+            onSaveBlock(updated);
+            if (reschedule) {
+              onSaveBlock(reschedule);
+            }
+            setExecutingBlock(null);
+          }}
+        />
+      )}
     </div>
   );
 };
