@@ -31,6 +31,8 @@ import {
   getTodayISO,
   hasDuplicatePlannedBlock,
   isValidISODate,
+  minutesTo24hTime,
+  timeToMinutes,
   validateTimeRange,
 } from '../utils/dateUtils';
 import { formatMinutesToPersian, generateId } from '../utils/formatters';
@@ -131,6 +133,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   } | null>(null);
 
   // Modal form fields
+  const [formDate, setFormDate] = useState(selectedDate);
   const [formTitle, setFormTitle] = useState('');
   const [formDomainId, setFormDomainId] = useState(domains[0]?.id ?? 'academic');
   const [formStartTime, setFormStartTime] = useState('09:00');
@@ -141,6 +144,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [formUnplannedFocus, setFormUnplannedFocus] = useState(4);
   const [modalError, setModalError] = useState<string | null>(null);
   const flyingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return () => {
@@ -149,6 +153,30 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       }
     };
   }, []);
+
+  // Keep transient local modal/panel state synchronized with external deletions
+  useEffect(() => {
+    const existingIds = new Set(blocks.map((b) => b.id));
+    for (const delId of Array.from(deletingIdsRef.current)) {
+      if (!existingIds.has(delId)) {
+        deletingIdsRef.current.delete(delId);
+      }
+    }
+    if (editingBlock && !existingIds.has(editingBlock.id)) {
+      setEditingBlock(null);
+      setModalError(null);
+      setShowAddModal(null);
+    }
+    if (executingBlock && !existingIds.has(executingBlock.id)) {
+      setExecutingBlock(null);
+    }
+    if (activePanel && !existingIds.has(activePanel.blockId)) {
+      setActivePanel(null);
+    }
+    if (lastThrown && !existingIds.has(lastThrown.id)) {
+      setLastThrown(null);
+    }
+  }, [blocks, editingBlock, executingBlock, activePanel, lastThrown]);
 
   const domainMap = useMemo(
     () => new Map(domains.map((d) => [d.id, d.name])),
@@ -167,18 +195,59 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const doneBlocks = dayBlocks.filter((b) => b.state === 'done');
   const missedBlocks = dayBlocks.filter((b) => b.state === 'missed');
 
+  const closeAddEditModal = () => {
+    setModalError(null);
+    setShowAddModal(null);
+    setEditingBlock(null);
+  };
+
+  const handleSafeDelete = (id: string) => {
+    if (deletingIdsRef.current.has(id)) return;
+    if (!blocks.some((b) => b.id === id)) return;
+    deletingIdsRef.current.add(id);
+
+    if (flyingTimerRef.current && flyingCard?.id === id) {
+      clearTimeout(flyingTimerRef.current);
+      flyingTimerRef.current = null;
+      setFlyingCard(null);
+    }
+    if (editingBlock?.id === id) {
+      closeAddEditModal();
+    }
+    if (executingBlock?.id === id) {
+      setExecutingBlock(null);
+    }
+    if (activePanel?.blockId === id) {
+      setActivePanel(null);
+    }
+    if (lastThrown?.id === id) {
+      setLastThrown(null);
+    }
+    onDeleteBlock(id);
+  };
+
   const openPlannedForm = (existing?: DailyBlock) => {
     setModalError(null);
     if (existing) {
+      const start = existing.startTime || '09:00';
+      let end = existing.endTime || '10:00';
+      const sM = timeToMinutes(start, { allow24AsEnd: false });
+      const eM = timeToMinutes(end, { allow24AsEnd: true });
+      if (sM !== null && (eM === null || eM <= sM)) {
+        const computedEnd = Math.min(24 * 60, sM + Math.max(5, existing.targetMinutes || 30));
+        end = minutesTo24hTime(computedEnd, { allow24AsEnd: true }) ?? '24:00';
+      }
       setEditingBlock(existing);
+      setFormDate(existing.date);
       setFormTitle(existing.title);
       setFormDomainId(domainMap.has(existing.domainId) ? existing.domainId : domains[0]?.id ?? 'academic');
-      setFormStartTime(existing.startTime || '09:00');
-      setFormEndTime(existing.endTime || '10:00');
+      setFormStartTime(start);
+      setFormEndTime(end);
       setFormTargetMinutes(existing.targetMinutes);
       setFormDeliverable(existing.deliverableNote ?? '');
     } else {
       setEditingBlock(null);
+      setFormDate(selectedDate);
       setFormTitle('');
       setFormDomainId(domains[0]?.id ?? 'academic');
       setFormStartTime('09:00');
@@ -192,6 +261,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const openUnplannedForm = () => {
     setModalError(null);
     setEditingBlock(null);
+    setFormDate(selectedDate);
     setFormTitle('');
     setFormDomainId(domains[0]?.id ?? 'work');
     setFormUnplannedMinutes(30);
@@ -220,6 +290,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       setModalError('لطفاً عنوان برنامه را وارد کنید.');
       return;
     }
+    const targetDate = isValidISODate(formDate) ? formDate : selectedDate;
     const validation = validateTimeRange(formStartTime, formEndTime);
     if (!validation.valid || validation.durationMinutes === null) {
       setModalError(validation.error ?? 'ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.');
@@ -228,9 +299,12 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
 
     const validStart = validation.normalizedStart;
     const validEnd = validation.normalizedEnd;
+    const otherBlocksOnTargetDate = blocks.filter(
+      (b) => b.date === targetDate && b.id !== editingBlock?.id
+    );
     if (
-      !editingBlock &&
-      hasDuplicatePlannedBlock(dayBlocks, selectedDate, validStart, validEnd, cleanTitle)
+      !editingBlock?.isUnplanned &&
+      hasDuplicatePlannedBlock(otherBlocksOnTargetDate, targetDate, validStart, validEnd, cleanTitle)
     ) {
       setModalError('این برنامه با همین بازه زمانی قبلاً برای این تاریخ ثبت شده است.');
       return;
@@ -249,6 +323,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     const item: DailyBlock = editingBlock
       ? {
           ...editingBlock,
+          date: targetDate,
           title: cleanTitle,
           domainId: resolvedDomainId,
           startTime: validStart,
@@ -258,7 +333,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
         }
       : {
           id: generateId('blk'),
-          date: selectedDate,
+          date: targetDate,
           title: cleanTitle,
           domainId: resolvedDomainId,
           startTime: validStart,
@@ -269,9 +344,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
           state: 'pending',
         };
     onSaveBlock(item);
-    setModalError(null);
-    setShowAddModal(null);
-    setEditingBlock(null);
+    closeAddEditModal();
   };
 
   const handleSaveUnplanned = (e: React.FormEvent) => {
@@ -287,9 +360,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       return;
     }
     const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
     const mins = Math.max(5, Math.round(parsedMins));
+    const startMins = Math.min(23 * 60 + 55, now.getHours() * 60 + now.getMinutes());
+    const endMins = Math.min(24 * 60, startMins + mins);
+    const startStr = minutesTo24hTime(startMins, { allow24AsEnd: false }) ?? '09:00';
+    const endStr = minutesTo24hTime(endMins, { allow24AsEnd: true }) ?? '24:00';
     const resolvedDomainId = domainMap.has(formDomainId)
       ? formDomainId
       : domains[0]?.id ?? 'work';
@@ -299,18 +374,20 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       date: selectedDate,
       title: cleanTitle,
       domainId: resolvedDomainId,
-      startTime: `${hh}:${mm}`,
-      endTime: `${hh}:${mm}`,
+      startTime: startStr,
+      endTime: endStr,
       targetMinutes: mins,
       isUnplanned: true,
       state: 'done',
+      outcome: 'done',
+      actualStartTime: startStr,
+      actualEndTime: endStr,
       actualMinutes: mins,
       focusScore: formUnplannedFocus,
       resolvedAt: new Date().toISOString(),
     };
     onSaveBlock(item);
-    setModalError(null);
-    setShowAddModal(null);
+    closeAddEditModal();
   };
 
   const allDurationOptions = [
@@ -367,10 +444,16 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       onSaveBlock({
         ...block,
         state: 'done',
+        outcome: 'done',
+        actualTitle: undefined,
+        actualStartTime: block.startTime,
+        actualEndTime: block.endTime,
         actualMinutes: mins,
         focusScore: focusScoreInput,
         missReasonTag: undefined,
         missReasonText: undefined,
+        replacementBlockId: undefined,
+        replacementTaskId: undefined,
         resolvedAt: new Date().toISOString(),
       });
       setFlyingCard(null);
@@ -390,10 +473,16 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       onSaveBlock({
         ...block,
         state: 'missed',
+        outcome: 'missed',
+        actualTitle: undefined,
+        actualStartTime: undefined,
+        actualEndTime: undefined,
         actualMinutes: undefined,
         focusScore: undefined,
         missReasonTag: effectiveTag || undefined,
         missReasonText: missTextInput.trim() || undefined,
+        replacementBlockId: undefined,
+        replacementTaskId: undefined,
         resolvedAt: new Date().toISOString(),
       });
       setFlyingCard(null);
@@ -423,26 +512,21 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     onSaveBlock({
       ...block,
       state: 'pending',
+      outcome: undefined,
+      actualTitle: undefined,
+      actualStartTime: undefined,
+      actualEndTime: undefined,
       actualMinutes: undefined,
       focusScore: undefined,
       missReasonTag: undefined,
       missReasonText: undefined,
+      replacementBlockId: undefined,
+      replacementTaskId: undefined,
+      rescheduleCandidate: undefined,
       resolvedAt: undefined,
     });
     if (lastThrown?.id === block.id) {
       setLastThrown(null);
-    }
-  };
-
-  const handleSwitchBlockToEdit = (block: DailyBlock, targetMode: 'done' | 'missed') => {
-    onSaveBlock({
-      ...block,
-      state: 'pending',
-    });
-    if (targetMode === 'done') {
-      openRightSuccessForm(block);
-    } else {
-      openLeftUnfulfilledForm(block);
     }
   };
 
@@ -610,11 +694,9 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => {
-                setModalError(null);
-                setShowAddModal(null);
-              }}
+              onClick={closeAddEditModal}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              aria-label="بستن فرم"
             >
               <X className="h-5 w-5" />
             </button>
@@ -779,7 +861,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                 </div>
               </div>
 
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   خروجی مورد انتظار (اختیاری)
                 </label>
@@ -792,10 +874,22 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  تاریخ برنامه
+                </label>
+                <input
+                  type="date"
+                  value={formDate}
+                  onChange={(e) => isValidISODate(e.target.value) && setFormDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 md:col-span-4">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(null)}
+                  onClick={closeAddEditModal}
                   className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#334155] dark:text-slate-300 dark:hover:bg-[#1A2436]"
                 >
                   انصراف
@@ -902,7 +996,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
               <div className="flex justify-end gap-2 md:col-span-4">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(null)}
+                  onClick={closeAddEditModal}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   انصراف
@@ -957,14 +1051,32 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       <h3 className="text-xs font-bold text-slate-900 dark:text-white">
                         {block.title}
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteBlock(block.id)}
-                        className="shrink-0 text-slate-400 hover:text-rose-600"
-                        aria-label="حذف"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPlannedForm(block);
+                          }}
+                          className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          aria-label="ویرایش برنامه"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSafeDelete(block.id);
+                          }}
+                          className="rounded p-0.5 text-slate-400 hover:text-rose-600"
+                          aria-label="حذف"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                       <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
@@ -982,14 +1094,22 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                       <button
                         type="button"
-                        onClick={() => handleSwitchBlockToEdit(block, 'done')}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExecutingBlock(block);
+                        }}
                         className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
                       >
-                        تغییر به موفقیت
+                        ثبت / ویرایش عملکرد
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleUndoBlock(block)}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUndoBlock(block);
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
                       >
                         <RotateCcw className="h-3 w-3" />
@@ -1043,7 +1163,13 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                   activePanel?.blockId === block.id && activePanel.mode === 'done';
                 const isMissedFormOpen =
                   activePanel?.blockId === block.id && activePanel.mode === 'missed';
-                const isAnyFormOpen = isDoneFormOpen || isMissedFormOpen;
+                const isAnyFormOpen =
+                  isDoneFormOpen ||
+                  isMissedFormOpen ||
+                  executingBlock?.id === block.id ||
+                  editingBlock?.id === block.id ||
+                  flyingCard?.id === block.id ||
+                  showAddModal !== null;
                 const isFlyingRight =
                   flyingCard?.id === block.id && flyingCard.direction === 'right';
                 const isFlyingLeft =
@@ -1097,11 +1223,15 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       {/* PHYSICAL LEFT OPTION: عدم تحقق برنامه */}
                       <button
                         type="button"
-                        onClick={() =>
-                          isMissedFormOpen
-                            ? setActivePanel(null)
-                            : openLeftUnfulfilledForm(block)
-                        }
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isMissedFormOpen) {
+                            setActivePanel(null);
+                          } else {
+                            openLeftUnfulfilledForm(block);
+                          }
+                        }}
                         className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1.5 border-r px-2 py-4 text-center transition-colors sm:w-28 ${
                           isMissedFormOpen || isDraggingLeft
                             ? 'border-rose-200 bg-rose-600 text-white dark:border-rose-900'
@@ -1133,10 +1263,17 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                 {block.title}
                               </h3>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
+                            <div
+                              className="flex shrink-0 items-center gap-1.5"
+                              onPointerDown={(e) => e.stopPropagation()}
+                            >
                               <button
                                 type="button"
-                                onClick={() => setExecutingBlock(block)}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExecutingBlock(block);
+                                }}
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 title="ثبت عملکرد واقعی و مقایسه"
                               >
@@ -1145,7 +1282,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openPlannedForm(block)}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openPlannedForm(block);
+                                }}
                                 className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                 aria-label="ویرایش برنامه"
                               >
@@ -1153,7 +1294,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteBlock(block.id)}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSafeDelete(block.id);
+                                }}
                                 className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                                 aria-label="حذف برنامه"
                               >
@@ -1186,9 +1331,15 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       {/* PHYSICAL RIGHT OPTION: موفقیت (سبز) */}
                       <button
                         type="button"
-                        onClick={() =>
-                          isDoneFormOpen ? setActivePanel(null) : openRightSuccessForm(block)
-                        }
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isDoneFormOpen) {
+                            setActivePanel(null);
+                          } else {
+                            openRightSuccessForm(block);
+                          }
+                        }}
                         className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1.5 border-l px-2 py-4 text-center transition-colors sm:w-28 ${
                           isDoneFormOpen || isDraggingRight
                             ? 'border-emerald-200 bg-emerald-600 text-white dark:border-emerald-900'
@@ -1548,17 +1699,49 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     className="rounded-xl border border-emerald-200 bg-white p-3.5 dark:border-emerald-900/60 dark:bg-[#1E293B]"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                        {block.title}
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteBlock(block.id)}
-                        className="shrink-0 text-slate-400 hover:text-rose-600"
-                        aria-label="حذف"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                          {block.outcome === 'replaced' && block.actualTitle
+                            ? block.actualTitle
+                            : block.title}
+                        </h3>
+                        {block.outcome === 'replaced' && block.actualTitle && (
+                          <p className="mt-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                            جایگزین برنامه اولیه: «{block.title}»
+                          </p>
+                        )}
+                        {block.outcome === 'incomplete' && (
+                          <span className="mt-0.5 inline-block text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                            انجام ناقص
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPlannedForm(block);
+                          }}
+                          className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          aria-label="ویرایش برنامه"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSafeDelete(block.id);
+                          }}
+                          className="rounded p-0.5 text-slate-400 hover:text-rose-600"
+                          aria-label="حذف"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                       <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
@@ -1584,14 +1767,22 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                       <button
                         type="button"
-                        onClick={() => handleSwitchBlockToEdit(block, 'done')}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExecutingBlock(block);
+                        }}
                         className="text-xs font-medium text-slate-600 hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-400"
                       >
-                        ویرایش زمان/تمرکز
+                        ویرایش عملکرد واقعی
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleUndoBlock(block)}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUndoBlock(block);
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
                       >
                         <RotateCcw className="h-3 w-3" />

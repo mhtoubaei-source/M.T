@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DailyBlock, DomainCategory, TaskItem } from '../types';
 import { findFreeTimeSlots, recommendSlotsForTask, FreeTimeSlot } from '../utils/performanceAnalytics';
+import { getTodayISO, minutesTo24hTime, validateTimeRange } from '../utils/dateUtils';
 import { formatMinutesToPersian, generateId } from '../utils/formatters';
 
 interface SendTaskModalProps {
@@ -28,7 +29,7 @@ export const SendTaskToScheduleModal: React.FC<SendTaskModalProps> = ({
   onClose,
   onConfirmBlock,
 }) => {
-  const [targetDate, setTargetDate] = useState<string>(task.dueDate || new Date().toISOString().slice(0, 10));
+  const [targetDate, setTargetDate] = useState<string>(task.dueDate || getTodayISO());
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [selectedSlot, setSelectedSlot] = useState<FreeTimeSlot | null>(null);
   const [customStart, setCustomStart] = useState<string>('09:00');
@@ -50,12 +51,9 @@ export const SendTaskToScheduleModal: React.FC<SendTaskModalProps> = ({
   const handleSelectSlot = (slot: FreeTimeSlot) => {
     setSelectedSlot(slot);
     setCustomStart(slot.startTime);
-    // adjust end to fit duration if slot is longer
     const [sH, sM] = slot.startTime.split(':').map(Number);
-    const totalM = sH * 60 + sM + durationMinutes;
-    const eH = Math.min(24, Math.floor(totalM / 60));
-    const eMin = Math.min(59, totalM % 60);
-    const endStr = `${String(eH).padStart(2, '0')}:${String(eMin).padStart(2, '0')}`;
+    const clampedTotal = Math.min(24 * 60, sH * 60 + sM + durationMinutes);
+    const endStr = minutesTo24hTime(clampedTotal, { allow24AsEnd: true }) ?? slot.endTime;
     setCustomEnd(endStr);
   };
 
@@ -64,21 +62,14 @@ export const SendTaskToScheduleModal: React.FC<SendTaskModalProps> = ({
     const start = mode === 'recommended' && selectedSlot ? selectedSlot.startTime : customStart;
     const end = mode === 'recommended' && selectedSlot ? customEnd : customEnd;
 
-    if (!start || !end) {
-      setErrorMsg('لطفاً ساعت شروع و پایان را مشخص کنید.');
+    const validation = validateTimeRange(start, end);
+    if (!validation.valid || validation.startMinutes === null || validation.endMinutes === null || validation.durationMinutes === null) {
+      setErrorMsg(validation.error ?? 'ساعت پایان باید بعد از ساعت شروع (و حداکثر تا 24:00) باشد.');
       return;
     }
 
-    // Check overlap with dayBlocks
-    const [sH, sM] = start.split(':').map(Number);
-    const [eH, eM] = end.split(':').map(Number);
-    const startM = sH * 60 + sM;
-    const endM = eH * 60 + eM;
-
-    if (endM <= startM) {
-      setErrorMsg('ساعت پایان باید بعد از ساعت شروع باشد.');
-      return;
-    }
+    const startM = validation.startMinutes;
+    const endM = validation.endMinutes;
 
     const hasOverlap = dayBlocks.some((b) => {
       const [bsH, bsM] = b.startTime.split(':').map(Number);
@@ -98,9 +89,9 @@ export const SendTaskToScheduleModal: React.FC<SendTaskModalProps> = ({
       date: targetDate,
       title: task.title,
       domainId: task.domainId,
-      startTime: start,
-      endTime: end,
-      targetMinutes: endM - startM,
+      startTime: validation.normalizedStart,
+      endTime: validation.normalizedEnd,
+      targetMinutes: validation.durationMinutes,
       isUnplanned: false,
       linkedTaskId: task.id,
       deliverableNote: task.deliverable,

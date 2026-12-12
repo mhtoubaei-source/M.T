@@ -375,6 +375,15 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (editingBlock && !blocks.some((b) => b.id === editingBlock.id)) {
+      setEditingBlock(null);
+      setTitle('');
+      setDeliverableNote('');
+      setIsDistinctive(false);
+    }
+  }, [blocks, editingBlock]);
+
   const domainMap = useMemo(
     () => new Map(domains.map((d) => [d.id, d.name])),
     [domains]
@@ -558,11 +567,20 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
     );
 
     if (editingBlock) {
+      const targetDate = selectedDates[0] ?? editingBlock.date;
+      const otherBlocks = blocks.filter((b) => b.id !== editingBlock.id);
+      if (hasDuplicatePlannedBlock(otherBlocks, targetDate, validStart, validEnd, cleanTitle)) {
+        showNotice(
+          'error',
+          'برنامه دیگری با همین عنوان و بازه زمانی برای این روز قبلاً ثبت شده است.'
+        );
+        return;
+      }
       onSaveBlock({
         ...editingBlock,
         title: cleanTitle,
         domainId: resolvedDomainId,
-        date: selectedDates[0] ?? editingBlock.date,
+        date: targetDate,
         startTime: validStart,
         endTime: validEnd,
         targetMinutes: duration,
@@ -1060,6 +1078,9 @@ export const WeeklyScheduleBuilder: React.FC<WeeklyScheduleBuilderProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  if (editingBlock?.id === block.id) {
+                                    handleCancelEdit();
+                                  }
                                   onDeleteBlock(block.id);
                                 }}
                                 className="rounded p-1 text-slate-400 hover:text-rose-600"

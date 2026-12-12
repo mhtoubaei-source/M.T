@@ -29,6 +29,7 @@ import {
   IncomeEntry,
   NavTab,
   TaskItem,
+  TaskTimeLog,
   TextSizeChoice,
   VariableExpense,
 } from './types';
@@ -311,6 +312,37 @@ export default function App() {
       updateDb((prev) => ({
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== id),
+      }));
+    },
+    [updateDb]
+  );
+
+  const handleSaveTaskTimeLog = useCallback(
+    (log: TaskTimeLog) => {
+      updateDb((prev) => {
+        const current = prev.taskTimeLogs ?? [];
+        const exists = current.some((l) => l.id === log.id);
+        return {
+          ...prev,
+          taskTimeLogs: exists
+            ? current.map((l) => (l.id === log.id ? log : l))
+            : [log, ...current],
+        };
+      });
+    },
+    [updateDb]
+  );
+
+  const handleDeleteTaskTimeLog = useCallback(
+    (logId: string) => {
+      updateDb((prev) => ({
+        ...prev,
+        taskTimeLogs: (prev.taskTimeLogs ?? []).filter((l) => l.id !== logId),
+        tasks: prev.tasks.map((t) =>
+          t.timeLogs?.some((l) => l.id === logId)
+            ? { ...t, timeLogs: t.timeLogs.filter((l) => l.id !== logId) }
+            : t
+        ),
       }));
     },
     [updateDb]
@@ -685,6 +717,7 @@ export default function App() {
                     domains={db.domains}
                     tasks={db.tasks}
                     blocks={db.blocks}
+                    taskTimeLogs={db.taskTimeLogs ?? []}
                     onAddDomain={handleAddDomain}
                     onUpdateDomain={handleUpdateDomain}
                     onDeleteDomain={handleDeleteDomain}
@@ -692,6 +725,9 @@ export default function App() {
                     onDeleteTask={handleDeleteTask}
                     onSendTaskToTodayPlanner={handleSendTaskToTodayPlanner}
                     onSaveBlock={handleSaveBlock}
+                    onSaveTimeLog={handleSaveTaskTimeLog}
+                    onDeleteTimeLog={handleDeleteTaskTimeLog}
+                    onOpenMonitorForDate={handleOpenMonitorForDate}
                   />
                 )}
 

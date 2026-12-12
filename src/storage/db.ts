@@ -1,5 +1,5 @@
 import { createEmptyDatabase, createSampleDatabase, DEFAULT_DOMAINS } from '../data/mockData';
-import { isValidISODate } from '../utils/dateUtils';
+import { computeDurationMinutes, isValidISODate } from '../utils/dateUtils';
 import {
   AccentChoice,
   AppDatabase,
@@ -16,8 +16,12 @@ import {
   IncomeEntry,
   LayoutModeChoice,
   TaskItem,
+  TaskMilestone,
+  TaskMilestoneStatus,
   TaskPriority,
   TaskStatus,
+  TaskTimeLog,
+  TaskTimeLogSource,
   TextSizeChoice,
   VariableExpense,
 } from '../types';
@@ -29,7 +33,7 @@ export const CORRUPTED_BACKUP_KEY = 'nazmyar_corrupted_backup_v1';
 export const MIGRATION_BACKUP_KEY = 'nazmyar_migration_backup_v1';
 export const NEWER_VERSION_BACKUP_KEY = 'nazmyar_newer_version_backup_v1';
 export const SETTINGS_KEY = 'nazmyar_settings_v1';
-export const CURRENT_DB_VERSION = 3;
+export const CURRENT_DB_VERSION = 4;
 
 export interface SaveResult {
   ok: boolean;
@@ -71,6 +75,12 @@ const VALID_DOMAIN_COLORS = new Set<DomainCategory['color']>([
 ]);
 const VALID_TASK_PRIORITIES = new Set<TaskPriority>(['high', 'medium', 'low']);
 const VALID_TASK_STATUSES = new Set<TaskStatus>(['pending', 'in_progress', 'completed']);
+const VALID_MILESTONE_STATUSES = new Set<TaskMilestoneStatus>([
+  'not_started',
+  'in_progress',
+  'completed',
+]);
+const VALID_TIME_LOG_SOURCES = new Set<TaskTimeLogSource>(['manual', 'daily_block']);
 const VALID_CARD_STATES = new Set<CardThrowState>(['pending', 'done', 'missed']);
 const VALID_EXPENSE_NECESSITY = new Set<ExpenseNecessity>(['essential', 'discretionary']);
 const VALID_COMMITMENT_STATUS = new Set<CommitmentStatus>(['paid', 'pending']);
@@ -241,6 +251,8 @@ export function sanitizeDatabaseDetailed(
   }
   const tasks: TaskItem[] = [];
   const seenTaskIds = new Set<string>();
+  const embeddedTaskLogs: unknown[] = [];
+
   for (const item of rawTasks) {
     if (!isRecord(item)) {
       droppedCount += 1;
@@ -257,6 +269,67 @@ export function sanitizeDatabaseDetailed(
       continue;
     }
     seenTaskIds.add(id);
+
+    let dailyTargetMinutes: number | undefined;
+    if (item.dailyTargetMinutes !== undefined && item.dailyTargetMinutes !== null) {
+      const parsedTarget = Number(item.dailyTargetMinutes);
+      if (Number.isFinite(parsedTarget) && parsedTarget > 0) {
+        dailyTargetMinutes = Math.round(cleanNumber(parsedTarget, 60, 1, 1440));
+      }
+    }
+
+    let milestones: TaskMilestone[] | undefined;
+    if (Array.isArray(item.milestones)) {
+      const seenMsIds = new Set<string>();
+      const cleanedMilestones: TaskMilestone[] = [];
+      item.milestones.forEach((rawMs, idx) => {
+        if (!isRecord(rawMs)) {
+          droppedCount += 1;
+          return;
+        }
+        const msId = cleanString(rawMs.id, '', 80);
+        const msTitle = cleanString(rawMs.title, '', 200);
+        if (!msId || !msTitle) {
+          droppedCount += 1;
+          return;
+        }
+        if (seenMsIds.has(msId)) {
+          warnings.push(`شناسه تکراری مرحله «${msId}» در وظیفه «${title}» نادیده گرفته شد.`);
+          return;
+        }
+        seenMsIds.add(msId);
+        const msStatus = VALID_MILESTONE_STATUSES.has(rawMs.status as TaskMilestoneStatus)
+          ? (rawMs.status as TaskMilestoneStatus)
+          : 'not_started';
+        const targetDate = rawMs.targetDate
+          ? validateAndCleanDateField(rawMs.targetDate, `تاریخ هدف مرحله «${msTitle}»`, warnings)
+          : '';
+        const completedAt = rawMs.completedAt
+          ? validateAndCleanDateField(rawMs.completedAt, `تاریخ تکمیل مرحله «${msTitle}»`, warnings)
+          : '';
+        cleanedMilestones.push({
+          id: msId,
+          title: msTitle,
+          description: cleanOptionalString(rawMs.description, 500),
+          order: Math.round(cleanNumber(rawMs.order, idx, 0, 10000)),
+          targetDate: targetDate || undefined,
+          status: msStatus,
+          completedAt: msStatus === 'completed' ? completedAt || undefined : undefined,
+          notes: cleanOptionalString(rawMs.notes, 500),
+        });
+      });
+      cleanedMilestones.sort((a, b) => a.order - b.order);
+      milestones = cleanedMilestones;
+    }
+
+    if (Array.isArray(item.timeLogs)) {
+      for (const rawLog of item.timeLogs) {
+        if (isRecord(rawLog)) {
+          embeddedTaskLogs.push({ ...rawLog, taskId: rawLog.taskId ?? id });
+        }
+      }
+    }
+
     tasks.push({
       id,
       title,
@@ -271,6 +344,83 @@ export function sanitizeDatabaseDetailed(
       deliverable: cleanString(item.deliverable, '', 300),
       notes: cleanOptionalString(item.notes, 1000),
       createdAt: validateAndCleanDateField(item.createdAt, `تاریخ ایجاد «${title}»`, warnings),
+      ...(dailyTargetMinutes !== undefined ? { dailyTargetMinutes } : {}),
+      ...(milestones !== undefined ? { milestones } : {}),
+    });
+  }
+
+  if (raw.taskTimeLogs !== undefined && !Array.isArray(raw.taskTimeLogs)) {
+    warnings.push('ساختار فهرست گزارش‌های زمانی وظایف نامعتبر بود.');
+  }
+  const rawTaskTimeLogs = [
+    ...(Array.isArray(raw.taskTimeLogs) ? raw.taskTimeLogs : []),
+    ...embeddedTaskLogs,
+  ];
+  const taskTimeLogs: TaskTimeLog[] = [];
+  const seenLogIds = new Set<string>();
+  for (const item of rawTaskTimeLogs) {
+    if (!isRecord(item)) {
+      droppedCount += 1;
+      continue;
+    }
+    const id = cleanString(item.id, '', 80);
+    const taskId = cleanString(item.taskId, '', 80);
+    const title = cleanString(item.title, '', 200);
+    if (!id || !taskId || !title) {
+      droppedCount += 1;
+      continue;
+    }
+    if (seenLogIds.has(id)) {
+      if (Array.isArray(raw.taskTimeLogs) && raw.taskTimeLogs.includes(item)) {
+        warnings.push(`شناسه تکراری گزارش زمان «${id}» نادیده گرفته شد.`);
+      }
+      continue;
+    }
+    const cleanedDate = validateAndCleanDateField(item.date, `گزارش زمان «${title}»`, warnings);
+    const cleanedStart = validateAndCleanTimeField(
+      item.startTime,
+      `شروع گزارش زمان «${title}»`,
+      warnings,
+      { allow24AsEnd: false }
+    );
+    const cleanedEnd = validateAndCleanTimeField(
+      item.endTime,
+      `پایان گزارش زمان «${title}»`,
+      warnings,
+      { allow24AsEnd: true }
+    );
+    if (!cleanedDate || !cleanedStart || !cleanedEnd) {
+      droppedCount += 1;
+      continue;
+    }
+    const computedDur = computeDurationMinutes(cleanedStart, cleanedEnd);
+    const durationMinutes =
+      computedDur !== null && computedDur > 0
+        ? computedDur
+        : Math.round(cleanNumber(item.durationMinutes, 0, 1, 1440));
+    if (durationMinutes <= 0) {
+      droppedCount += 1;
+      continue;
+    }
+    seenLogIds.add(id);
+    const createdAt = item.createdAt
+      ? validateAndCleanDateField(item.createdAt, `تاریخ ثبت گزارش زمان «${title}»`, warnings)
+      : '';
+    taskTimeLogs.push({
+      id,
+      taskId,
+      milestoneId: cleanOptionalString(item.milestoneId, 80),
+      linkedBlockId: cleanOptionalString(item.linkedBlockId, 80),
+      source: VALID_TIME_LOG_SOURCES.has(item.source as TaskTimeLogSource)
+        ? (item.source as TaskTimeLogSource)
+        : 'manual',
+      date: cleanedDate,
+      title,
+      startTime: cleanedStart,
+      endTime: cleanedEnd,
+      durationMinutes,
+      notes: cleanOptionalString(item.notes, 500),
+      createdAt: createdAt || undefined,
     });
   }
 
@@ -474,6 +624,7 @@ export function sanitizeDatabaseDetailed(
       hasSampleData: Boolean(raw.hasSampleData),
       domains: finalDomains,
       tasks,
+      taskTimeLogs,
       blocks,
       incomes,
       fixedCommitments,

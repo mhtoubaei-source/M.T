@@ -94,7 +94,14 @@ import { FinanceManager } from '../components/FinanceManager';
 import { ReportsView } from '../components/ReportsView';
 import { HeatmapCalendarView } from '../components/HeatmapCalendarView';
 import { GeneralSettingsView } from '../components/GeneralSettingsView';
+import { TaskDetailView } from '../components/TaskDetailView';
 import { findFreeTimeSlots, recommendSlotsForTask, computePerformanceKPIs } from '../utils/performanceAnalytics';
+import {
+  computeMilestoneStats,
+  computeTaskProgressAnalytics,
+  validateNewTimeLog,
+} from '../utils/taskProgressAnalytics';
+import type { TaskItem, TaskTimeLog } from '../types';
 
 interface TestResult {
   name: string;
@@ -873,6 +880,343 @@ runTest('Section 10 Tests 1-18: Free time slots, overlap check, replacement logi
   assert.equal(reloaded.db.blocks[0].linkedTaskId, 'tsk_1');
 
   return 'All 18 section 10 test scenarios verified successfully';
+});
+
+runTest('Section 11 Tests 1-16: Task Detail, Milestones, Time Logs, Daily Targets, Anti-Double-Counting & Backward Compatibility', () => {
+  const sample = createSampleDatabase();
+  const noop = () => {};
+  const targetDate = '2026-12-10';
+
+  // TEST 3-6: Milestone stats (add, complete, revert, delete, empty)
+  const emptyStats = computeMilestoneStats([]);
+  assert.equal(emptyStats.totalCount, 0);
+  assert.equal(emptyStats.completionPercent, null);
+
+  const milestones = [
+    { id: 'm1', title: 'مرحله اول', order: 0, status: 'completed' as const, completedAt: targetDate },
+    { id: 'm2', title: 'مرحله دوم', order: 1, status: 'in_progress' as const },
+    { id: 'm3', title: 'مرحله سوم', order: 2, status: 'not_started' as const },
+  ];
+  const stats1 = computeMilestoneStats(milestones);
+  assert.equal(stats1.totalCount, 3);
+  assert.equal(stats1.completedCount, 1);
+  assert.equal(stats1.completionPercent, 33);
+
+  const completed2 = milestones.map((m) =>
+    m.id === 'm2' ? { ...m, status: 'completed' as const, completedAt: targetDate } : m
+  );
+  assert.equal(computeMilestoneStats(completed2).completionPercent, 67);
+
+  // Revert m2 back to in_progress
+  const reverted = completed2.map((m) =>
+    m.id === 'm2' ? { ...m, status: 'in_progress' as const, completedAt: undefined } : m
+  );
+  assert.equal(computeMilestoneStats(reverted).completionPercent, 33);
+
+  // TEST 7-9: Time log validation, duration calculation, duplicate guard, invalid times
+  const existingLogs: TaskTimeLog[] = [
+    {
+      id: 'tl1',
+      taskId: 'tsk_progress',
+      milestoneId: 'm1',
+      source: 'manual',
+      date: targetDate,
+      title: 'تحلیل و کدنویسی بخش اول',
+      startTime: '09:00',
+      endTime: '09:20',
+      durationMinutes: 20,
+      createdAt: targetDate,
+    },
+    {
+      id: 'tl2',
+      taskId: 'tsk_progress',
+      milestoneId: 'm1',
+      source: 'manual',
+      date: targetDate,
+      title: 'تست واحد بخش اول',
+      startTime: '14:00',
+      endTime: '14:15',
+      durationMinutes: 15,
+      createdAt: targetDate,
+    },
+  ];
+
+  // Valid new log
+  const validLog = validateNewTimeLog({
+    taskId: 'tsk_progress',
+    date: targetDate,
+    title: 'بازبینی شبانه',
+    startTime: '23:00',
+    endTime: '24:00',
+    existingLogs,
+  });
+  assert.equal(validLog.valid, true);
+  assert.equal(validLog.durationMinutes, 60);
+
+  // Reject end <= start, 24:00 start, 24:59, invalid date, duplicate log
+  assert.equal(
+    validateNewTimeLog({
+      taskId: 'tsk_progress',
+      date: targetDate,
+      title: 'نامعتبر',
+      startTime: '11:00',
+      endTime: '10:00',
+      existingLogs,
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateNewTimeLog({
+      taskId: 'tsk_progress',
+      date: targetDate,
+      title: 'شروع ۲۴',
+      startTime: '24:00',
+      endTime: '24:00',
+      existingLogs,
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateNewTimeLog({
+      taskId: 'tsk_progress',
+      date: targetDate,
+      title: 'تحلیل و کدنویسی بخش اول',
+      startTime: '09:00',
+      endTime: '09:20',
+      existingLogs,
+    }).valid,
+    false
+  );
+  // Editing existing log with its own ID must succeed
+  assert.equal(
+    validateNewTimeLog({
+      taskId: 'tsk_progress',
+      date: targetDate,
+      title: 'تحلیل و کدنویسی بخش اول',
+      startTime: '09:00',
+      endTime: '09:20',
+      existingLogs,
+      editingLogId: 'tl1',
+    }).valid,
+    true
+  );
+
+  // TEST 10-12: Daily target 60m with 20m + 15m = 35m (25m remaining, 58%) & milestone aggregation
+  const taskWithTarget: TaskItem = {
+    id: 'tsk_progress',
+    title: 'هدف آزمایشی',
+    domainId: 'work',
+    priority: 'high',
+    status: 'pending', // TEST 9: works even on pending task
+    dueDate: '2026-12-20',
+    deliverable: 'نسخه کامل',
+    createdAt: targetDate,
+    dailyTargetMinutes: 60,
+    milestones,
+  };
+
+  const progressWithTarget = computeTaskProgressAnalytics({
+    task: taskWithTarget,
+    taskTimeLogs: existingLogs,
+    blocks: [],
+    selectedDate: targetDate,
+  });
+  assert.equal(progressWithTarget.totalActualMinutes, 35);
+  assert.equal(progressWithTarget.selectedDateActualMinutes, 35);
+  assert.equal(progressWithTarget.selectedDateRemainingMinutes, 25);
+  assert.equal(progressWithTarget.selectedDateAchievementPercent, 58);
+  assert.equal(progressWithTarget.activeDaysCount, 1);
+  assert.equal(progressWithTarget.averageDailyMinutes, 35);
+  assert.equal(progressWithTarget.latestActivityDate, targetDate);
+
+  // TEST 12: Milestone <-> time log summation
+  const m1Agg = progressWithTarget.milestoneTimeMap.get('m1');
+  assert.ok(m1Agg);
+  assert.equal(m1Agg.totalMinutes, 35);
+  assert.equal(m1Agg.logCount, 2);
+  assert.equal(m1Agg.latestDate, targetDate);
+
+  // TEST 11: Unset daily target returns null (UI displays "نامشخص", never 0%)
+  const taskWithoutTarget: TaskItem = {
+    ...taskWithTarget,
+    dailyTargetMinutes: undefined,
+  };
+  const progressNoTarget = computeTaskProgressAnalytics({
+    task: taskWithoutTarget,
+    taskTimeLogs: existingLogs,
+    blocks: [],
+    selectedDate: targetDate,
+  });
+  assert.equal(progressNoTarget.dailyTargetMinutes, null);
+  assert.equal(progressNoTarget.selectedDateAchievementPercent, null);
+
+  // TEST 13: DailyBlock.linkedTaskId integration + anti-double-counting
+  const blocksForAntiDoubleCount = [
+    // Exact overlap with tl1 (09:00-09:20) and tl2 (14:00-14:15):
+    // 09:00-10:00 (60m done) overlaps 09:00-09:20 (20m) -> only +40m extra (total 20+15+40 = 75m, NOT 95m)
+    {
+      id: 'blk_overlap',
+      date: targetDate,
+      title: 'اجرای برنامه روزانه تسک',
+      domainId: 'work',
+      startTime: '09:00',
+      endTime: '10:00',
+      targetMinutes: 60,
+      isUnplanned: false,
+      linkedTaskId: 'tsk_progress',
+      state: 'done' as const,
+      actualMinutes: 60,
+    },
+    // Replaced block should NOT count toward tsk_progress
+    {
+      id: 'blk_replaced',
+      date: targetDate,
+      title: 'برنامه جایگزین‌شده',
+      domainId: 'work',
+      startTime: '16:00',
+      endTime: '17:00',
+      targetMinutes: 60,
+      isUnplanned: false,
+      linkedTaskId: 'tsk_progress',
+      outcome: 'replaced' as const,
+      state: 'done' as const,
+      actualMinutes: 60,
+    },
+    // Pending block should NOT count
+    {
+      id: 'blk_pending',
+      date: targetDate,
+      title: 'برنامه در صف',
+      domainId: 'work',
+      startTime: '18:00',
+      endTime: '19:00',
+      targetMinutes: 60,
+      isUnplanned: false,
+      linkedTaskId: 'tsk_progress',
+      state: 'pending' as const,
+    },
+  ];
+
+  const unified = computeTaskProgressAnalytics({
+    task: taskWithTarget,
+    taskTimeLogs: existingLogs,
+    blocks: blocksForAntiDoubleCount,
+    selectedDate: targetDate,
+  });
+  assert.equal(unified.totalActualMinutes, 75);
+  assert.equal(unified.linkedBlocks.length, 3);
+  assert.equal(unified.resolvedLinkedBlocks.length, 1);
+
+  // Exact full overlap (09:00-09:20 block + 09:00-09:20 manual) = 20m, never 40m
+  const exactOverlap = computeTaskProgressAnalytics({
+    task: taskWithTarget,
+    taskTimeLogs: [existingLogs[0]],
+    blocks: [
+      {
+        id: 'blk_exact',
+        date: targetDate,
+        title: 'همان بازه',
+        domainId: 'work',
+        startTime: '09:00',
+        endTime: '09:20',
+        targetMinutes: 20,
+        isUnplanned: false,
+        linkedTaskId: 'tsk_progress',
+        state: 'done',
+        actualMinutes: 20,
+      },
+    ],
+    selectedDate: targetDate,
+  });
+  assert.equal(exactOverlap.totalActualMinutes, 20);
+
+  // TEST 14 & 15: Persistence, v3->v4 migration & legacy TaskItem backward compatibility
+  memStore.clear();
+  const legacyV3 = {
+    version: 3,
+    hasSampleData: false,
+    domains: sample.domains,
+    tasks: [
+      {
+        id: 'tsk_legacy',
+        title: 'تسک قدیمی بدون مراحل',
+        domainId: 'academic',
+        priority: 'medium',
+        status: 'in_progress',
+        dueDate: '2026-12-15',
+        deliverable: 'خروجی قدیمی',
+        createdAt: '2026-12-01',
+      },
+      taskWithTarget,
+    ],
+    taskTimeLogs: existingLogs,
+    blocks: blocksForAntiDoubleCount,
+    incomes: [],
+    fixedCommitments: [],
+    variableExpenses: [],
+  };
+  memStore.set(STORAGE_KEY, JSON.stringify(legacyV3));
+  const migratedLoad = loadDatabaseWithStatus();
+  assert.equal(migratedLoad.status, 'migrated');
+  assert.equal(migratedLoad.db.version, CURRENT_DB_VERSION);
+  assert.equal(migratedLoad.db.tasks.length, 2);
+  assert.equal(migratedLoad.db.tasks[0].milestones, undefined);
+  assert.equal(migratedLoad.db.tasks[1].milestones?.length, 3);
+  assert.equal(migratedLoad.db.tasks[1].dailyTargetMinutes, 60);
+  assert.equal(migratedLoad.db.taskTimeLogs?.length, 2);
+
+  // Import/Export JSON round-trip preserves milestones, dailyTargetMinutes & taskTimeLogs
+  const imported = parseImportedDatabase(JSON.stringify(migratedLoad.db));
+  assert.ok(imported);
+  assert.equal(imported.tasks[1].milestones?.length, 3);
+  assert.equal(imported.tasks[1].dailyTargetMinutes, 60);
+  assert.equal(imported.taskTimeLogs?.length, 2);
+
+  // TEST 1 & 15 & 16: SSR render of TaskDetailView (populated + legacy empty state) & ReportsView
+  const populatedHtml = renderToString(
+    React.createElement(TaskDetailView, {
+      task: taskWithTarget,
+      domains: sample.domains,
+      blocks: blocksForAntiDoubleCount,
+      taskTimeLogs: existingLogs,
+      onBack: noop,
+      onSaveTask: noop,
+      onEditTaskMeta: noop,
+      onScheduleTask: noop,
+      onSaveTimeLog: noop,
+      onDeleteTimeLog: noop,
+      onOpenMonitorForDate: noop,
+    })
+  );
+  assert.ok(populatedHtml.includes('بازگشت به فهرست'));
+  assert.ok(populatedHtml.includes('هدف آزمایشی'));
+  assert.ok(populatedHtml.includes('مرحله اول'));
+  assert.ok(populatedHtml.includes('گزارش مستقل'));
+
+  const legacyHtml = renderToString(
+    React.createElement(TaskDetailView, {
+      task: migratedLoad.db.tasks[0],
+      domains: sample.domains,
+      blocks: [],
+      taskTimeLogs: [],
+      onBack: noop,
+      onSaveTask: noop,
+      onEditTaskMeta: noop,
+      onScheduleTask: noop,
+      onSaveTimeLog: noop,
+      onDeleteTimeLog: noop,
+    })
+  );
+  assert.ok(legacyHtml.includes('هنوز مرحله‌ای برای این هدف تعریف نشده است'));
+  assert.ok(legacyHtml.includes('اطلاعات کافی ثبت نشده'));
+  assert.ok(legacyHtml.includes('نامشخص'));
+
+  const reportsHtml = renderToString(
+    React.createElement(ReportsView, { db: migratedLoad.db, onOpenMonitorForDate: noop })
+  );
+  assert.ok(reportsHtml.includes('وضعیت پیشرفت اهداف'));
+
+  return 'All 16 Section 11 tests (detail UI, milestones, logs, daily targets, anti-double-counting, migration, legacy) passed';
 });
 
 async function main() {

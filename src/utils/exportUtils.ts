@@ -1,6 +1,7 @@
 import { sanitizeDatabase } from '../storage/db';
 import { AppDatabase } from '../types';
 import { formatJalaliDate, getTodayISO } from './dateUtils';
+import { computeTaskProgressAnalytics } from './taskProgressAnalytics';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -129,16 +130,43 @@ export function exportFinanceCSV(db: AppDatabase): void {
 
 export function exportTasksCSV(db: AppDatabase): void {
   const domainMap = new Map(db.domains.map((d) => [d.id, d.name]));
-  const headers = ['عنوان', 'حوزه', 'اولویت', 'وضعیت', 'تاریخ ددلاین', 'خروجی / تحویل‌دادنی', 'یادداشت'];
-  const rows = db.tasks.map((t) => [
-    t.title,
-    domainMap.get(t.domainId) ?? t.domainId,
-    t.priority === 'high' ? 'بالا' : t.priority === 'medium' ? 'متوسط' : 'پایین',
-    t.status === 'completed' ? 'تکمیل‌شده' : t.status === 'in_progress' ? 'در حال انجام' : 'در انتظار',
-    formatJalaliDate(t.dueDate),
-    t.deliverable,
-    t.notes ?? '',
-  ]);
+  const today = getTodayISO();
+  const headers = [
+    'عنوان',
+    'حوزه',
+    'اولویت',
+    'وضعیت',
+    'تاریخ ددلاین',
+    'خروجی / تحویل‌دادنی',
+    'یادداشت',
+    'هدف روزانه (دقیقه)',
+    'پیشرفت مراحل',
+    'کل زمان صرف‌شده واقعی (دقیقه)',
+  ];
+  const rows = db.tasks.map((t) => {
+    const analytics = computeTaskProgressAnalytics({
+      task: t,
+      taskTimeLogs: db.taskTimeLogs,
+      blocks: db.blocks,
+      selectedDate: today,
+    });
+    const milestoneSummary =
+      analytics.milestoneStats.totalCount > 0
+        ? `${analytics.milestoneStats.completedCount} از ${analytics.milestoneStats.totalCount} (${analytics.milestoneStats.completionPercent}%)`
+        : 'اطلاعات کافی ثبت نشده';
+    return [
+      t.title,
+      domainMap.get(t.domainId) ?? t.domainId,
+      t.priority === 'high' ? 'بالا' : t.priority === 'medium' ? 'متوسط' : 'پایین',
+      t.status === 'completed' ? 'تکمیل‌شده' : t.status === 'in_progress' ? 'در حال انجام' : 'در انتظار',
+      formatJalaliDate(t.dueDate),
+      t.deliverable,
+      t.notes ?? '',
+      t.dailyTargetMinutes ?? 'نامشخص',
+      milestoneSummary,
+      analytics.totalActualMinutes,
+    ];
+  });
   const csv = toCsvWithBom(headers, rows);
   triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `nazmyar-tasks-${getTodayISO()}.csv`);
 }

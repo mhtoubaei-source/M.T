@@ -5,6 +5,7 @@ import {
   BarChart3,
   Clock,
   FileSpreadsheet,
+  ListChecks,
   Wallet,
 } from 'lucide-react';
 import {
@@ -30,6 +31,7 @@ import {
   exportFinanceCSV,
 } from '../utils/exportUtils';
 import { computePerformanceKPIs } from '../utils/performanceAnalytics';
+import { computeTaskProgressAnalytics } from '../utils/taskProgressAnalytics';
 
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import {
@@ -1106,6 +1108,94 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
                         </td>
                         <td className="px-4 py-2.5 text-left font-bold tabular-nums text-slate-900 dark:text-white">
                           {formatCurrency(c.amount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* SECTION 4: GOALS & TASKS PROGRESS REPORT */}
+      <section className="space-y-5">
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+          <ListChecks className="h-5 w-5" style={{ color: 'var(--app-active-icon-color)' }} />
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            ۰۴. وضعیت پیشرفت اهداف، مراحل اجرایی و زمان ثبت‌شده تسک‌ها
+          </h2>
+        </div>
+
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white dark:border-[#334155] dark:bg-[#1E293B]">
+          {db.tasks.length === 0 ? (
+            <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              هنوز هدف یا تسکی ثبت نشده است.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs sm:text-sm">
+                <thead className="border-b border-[#E2E8F0] bg-[#F1F5F9]/70 text-xs font-semibold text-slate-600 dark:border-[#334155] dark:bg-[#1A2436] dark:text-slate-300">
+                  <tr>
+                    <th className="px-4 py-2.5">عنوان هدف / تسک</th>
+                    <th className="px-4 py-2.5">حوزه</th>
+                    <th className="px-4 py-2.5">پیشرفت مراحل</th>
+                    <th className="px-4 py-2.5">هدف روزانه</th>
+                    <th className="px-4 py-2.5">کل زمان واقعی</th>
+                    <th className="px-4 py-2.5 text-left">آخرین فعالیت</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {db.tasks.map((task) => {
+                    const taskSummary = computeTaskProgressAnalytics({
+                      task,
+                      taskTimeLogs: db.taskTimeLogs,
+                      blocks: db.blocks,
+                      selectedDate: referenceDate,
+                    });
+                    return (
+                      <tr key={task.id}>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {task.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {task.status === 'completed'
+                              ? 'تکمیل‌شده'
+                              : task.status === 'in_progress'
+                              ? 'در حال انجام'
+                              : 'در انتظار'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          {domainMap.get(task.domainId) ?? 'سایر'}
+                        </td>
+                        <td className="px-4 py-3 text-xs tabular-nums">
+                          {taskSummary.milestoneStats.completionPercent !== null ? (
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {taskSummary.milestoneStats.completedCount.toLocaleString('fa-IR')} از{' '}
+                              {taskSummary.milestoneStats.totalCount.toLocaleString('fa-IR')} (
+                              {taskSummary.milestoneStats.completionPercent.toLocaleString('fa-IR')}٪)
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">اطلاعات کافی ثبت نشده</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs tabular-nums text-slate-700 dark:text-slate-300">
+                          {taskSummary.dailyTargetMinutes !== null
+                            ? formatMinutesToPersian(taskSummary.dailyTargetMinutes)
+                            : 'نامشخص'}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                          {taskSummary.totalActualMinutes > 0
+                            ? formatMinutesToPersian(taskSummary.totalActualMinutes)
+                            : 'اطلاعات کافی ثبت نشده'}
+                        </td>
+                        <td className="px-4 py-3 text-left text-xs text-slate-500 dark:text-slate-400">
+                          {taskSummary.latestActivityDate
+                            ? formatJalaliDate(taskSummary.latestActivityDate)
+                            : 'اطلاعات کافی ثبت نشده'}
                         </td>
                       </tr>
                     );

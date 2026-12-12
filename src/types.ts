@@ -10,6 +10,8 @@ export type NavTab =
 
 export type TaskPriority = 'high' | 'medium' | 'low';
 export type TaskStatus = 'pending' | 'in_progress' | 'completed';
+export type TaskMilestoneStatus = 'not_started' | 'in_progress' | 'completed';
+export type TaskTimeLogSource = 'manual' | 'daily_block';
 export type CardThrowState = 'pending' | 'done' | 'missed';
 export type ExpenseNecessity = 'essential' | 'discretionary';
 export type CommitmentStatus = 'paid' | 'pending';
@@ -52,6 +54,32 @@ export interface DomainCategory {
   isDefault?: boolean;
 }
 
+export interface TaskMilestone {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  targetDate?: string; // YYYY-MM-DD
+  status: TaskMilestoneStatus;
+  completedAt?: string; // YYYY-MM-DD
+  notes?: string;
+}
+
+export interface TaskTimeLog {
+  id: string;
+  taskId: string;
+  milestoneId?: string;
+  linkedBlockId?: string;
+  source: TaskTimeLogSource;
+  date: string; // YYYY-MM-DD
+  title: string;
+  startTime: string; // HH:MM (00:00 .. 23:59)
+  endTime: string; // HH:MM (00:00 .. 24:00)
+  durationMinutes: number;
+  notes?: string;
+  createdAt?: string; // YYYY-MM-DD
+}
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -62,6 +90,9 @@ export interface TaskItem {
   deliverable: string;
   notes?: string;
   createdAt: string;
+  dailyTargetMinutes?: number;
+  milestones?: TaskMilestone[];
+  timeLogs?: TaskTimeLog[];
 }
 
 export type ExecutionOutcome = 'done' | 'incomplete' | 'missed' | 'replaced';
@@ -127,6 +158,7 @@ export interface AppDatabase {
   hasSampleData: boolean;
   domains: DomainCategory[];
   tasks: TaskItem[];
+  taskTimeLogs?: TaskTimeLog[];
   blocks: DailyBlock[];
   incomes: IncomeEntry[];
   fixedCommitments: FixedCommitment[];
