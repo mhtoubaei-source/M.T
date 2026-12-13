@@ -61,6 +61,7 @@ import {
   getJalaliMonthDays,
   getJalaliParts,
   getNextDefaultTimeSlot,
+  getTodayISO,
   hasDuplicatePlannedBlock,
   isDateInRange,
   minutesTo24hTime,
@@ -91,7 +92,7 @@ import {
 import { DailyPlannerBoard } from '../components/DailyPlannerBoard';
 import { SmartAssistantView } from '../components/SmartAssistantView';
 import { FinanceManager } from '../components/FinanceManager';
-import { ReportsView } from '../components/ReportsView';
+import { buildHourlyReportSlots, getHourlySlotNumber, ReportsView } from '../components/ReportsView';
 import { HeatmapCalendarView } from '../components/HeatmapCalendarView';
 import { GeneralSettingsView } from '../components/GeneralSettingsView';
 import { TaskDetailView } from '../components/TaskDetailView';
@@ -1217,6 +1218,132 @@ runTest('Section 11 Tests 1-16: Task Detail, Milestones, Time Logs, Daily Target
   assert.ok(reportsHtml.includes('وضعیت پیشرفت اهداف'));
 
   return 'All 16 Section 11 tests (detail UI, milestones, logs, daily targets, anti-double-counting, migration, legacy) passed';
+});
+
+runTest('Section 12 Tests 1-10: ReportsView circular hourlySlots strictly maps by startTime only', () => {
+  const dayA = getTodayISO();
+  const dayB = addDaysISO(dayA, 1);
+
+  const makeBlock = (
+    id: string,
+    title: string,
+    startTime: string,
+    endTime: string,
+    date = dayA,
+    state: 'done' | 'missed' | 'pending' = 'done'
+  ) => ({
+    id,
+    date,
+    title,
+    domainId: 'academic',
+    startTime,
+    endTime,
+    targetMinutes: 60,
+    isUnplanned: false,
+    state,
+    focusScore: state === 'done' ? 4 : undefined,
+  });
+
+  const assertOnlySlotFilled = (
+    slots: ReturnType<typeof buildHourlyReportSlots>,
+    expectedSlot: number,
+    expectedTitle: string
+  ) => {
+    for (const s of slots) {
+      if (s.h === expectedSlot) {
+        assert.equal(s.count, 1, `Expected slot ${expectedSlot} count=1 for ${expectedTitle}`);
+        assert.ok(s.titleText.includes(expectedTitle), `Expected title in slot ${expectedSlot}`);
+      } else {
+        assert.equal(s.count, 0, `Expected slot ${s.h} empty for ${expectedTitle}, got ${s.count}`);
+      }
+    }
+  };
+
+  // Test 1 & 8: 07:00..08:00 fills ONLY slot 7; slot 8 remains empty
+  const slots1 = buildHourlyReportSlots([makeBlock('b1', 'کلاس فالان', '07:00', '08:00')], dayA);
+  assertOnlySlotFilled(slots1, 7, 'کلاس فالان');
+  assert.equal(slots1.find((s) => s.h === 8)?.count, 0);
+
+  // Test 2: 08:00..09:00 fills ONLY slot 8
+  const slots2 = buildHourlyReportSlots([makeBlock('b2', 'جلسه صبحگاهی', '08:00', '09:00')], dayA);
+  assertOnlySlotFilled(slots2, 8, 'جلسه صبحگاهی');
+
+  // Test 3: 07:30..08:30 fills ONLY slot 7
+  const slots3 = buildHourlyReportSlots([makeBlock('b3', 'مرور درس', '07:30', '08:30')], dayA);
+  assertOnlySlotFilled(slots3, 7, 'مرور درس');
+
+  // Test 4: 09:15..10:45 fills ONLY slot 9
+  const slots4 = buildHourlyReportSlots([makeBlock('b4', 'کار عمیق', '09:15', '10:45')], dayA);
+  assertOnlySlotFilled(slots4, 9, 'کار عمیق');
+
+  // Test 5: 23:00..24:00 fills ONLY slot 23 (slot 24 remains empty)
+  const slots5 = buildHourlyReportSlots([makeBlock('b5', 'جمع‌بندی شب', '23:00', '24:00')], dayA);
+  assertOnlySlotFilled(slots5, 23, 'جمع‌بندی شب');
+  assert.equal(slots5.find((s) => s.h === 24)?.count, 0);
+
+  // Test 6: 00:xx fills slot 24 (midnight slot) and NEVER merges with 01:xx (slot 1)
+  assert.equal(getHourlySlotNumber('00:00'), 24);
+  assert.equal(getHourlySlotNumber('00:45'), 24);
+  assert.equal(getHourlySlotNumber('01:00'), 1);
+  assert.equal(getHourlySlotNumber('01:30'), 1);
+  const slots6 = buildHourlyReportSlots(
+    [
+      makeBlock('b6a', 'مطالعه نیمه‌شب', '00:25', '01:25'),
+      makeBlock('b6b', 'بامداد اول', '01:15', '02:00'),
+    ],
+    dayA
+  );
+  assert.equal(slots6.find((s) => s.h === 24)?.count, 1);
+  assert.ok(slots6.find((s) => s.h === 24)?.titleText.includes('مطالعه نیمه‌شب'));
+  assert.equal(slots6.find((s) => s.h === 1)?.count, 1);
+  assert.ok(slots6.find((s) => s.h === 1)?.titleText.includes('بامداد اول'));
+  assert.equal(slots6.find((s) => s.h === 2)?.count, 0);
+
+  // Test 7: Two activities with same start hour aggregate in the same cell
+  const slots7 = buildHourlyReportSlots(
+    [
+      makeBlock('b7a', 'تماس اول', '10:00', '10:20'),
+      makeBlock('b7b', 'کدنویسی فوری', '10:35', '11:30'),
+    ],
+    dayA
+  );
+  const slot10 = slots7.find((s) => s.h === 10);
+  assert.equal(slot10?.count, 2);
+  assert.ok(slot10?.titleText.includes('تماس اول') && slot10?.titleText.includes('کدنویسی فوری'));
+  assert.equal(slots7.find((s) => s.h === 11)?.count, 0);
+
+  // Test 9: Invalid startTimes are ignored and never placed into any cell
+  const slots9 = buildHourlyReportSlots(
+    [
+      makeBlock('bad1', 'شروع ۲۴ نامعتبر', '24:00', '24:00'),
+      makeBlock('bad2', 'ساعت ۲۵', '25:00', '26:00'),
+      makeBlock('bad3', 'متن خراب', 'invalid', '09:00'),
+      makeBlock('bad4', 'خالی', '', '08:00'),
+    ],
+    dayA
+  );
+  assert.equal(slots9.every((s) => s.count === 0), true);
+
+  // Test 10: Changing target date replaces previous day's slot data completely
+  const multiDayBlocks = [
+    makeBlock('dA', 'برنامه دیروز', '07:00', '08:00', dayA),
+    makeBlock('dB', 'برنامه امروز جدید', '15:00', '16:00', dayB),
+  ];
+  const slotsDayA = buildHourlyReportSlots(multiDayBlocks, dayA);
+  const slotsDayB = buildHourlyReportSlots(multiDayBlocks, dayB);
+  assertOnlySlotFilled(slotsDayA, 7, 'برنامه دیروز');
+  assertOnlySlotFilled(slotsDayB, 15, 'برنامه امروز جدید');
+
+  // Verify real ReportsView SSR output for "کلاس فالان" (07:00..08:00)
+  const dbForReport = createEmptyDatabase();
+  dbForReport.blocks.push(makeBlock('r1', 'کلاس فالان', '07:00', '08:00', dayA, 'done'));
+  const reportHtml = renderToString(
+    React.createElement(ReportsView, { db: dbForReport, onOpenMonitorForDate: () => {} })
+  );
+  assert.ok(reportHtml.includes('07:00 — کلاس فالان'));
+  assert.ok(reportHtml.includes('08:00 — ساعت خالی'));
+
+  return 'All 10 ReportsView circular hourlySlots tests + SSR check passed';
 });
 
 async function main() {

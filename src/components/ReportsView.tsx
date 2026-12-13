@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   AppDatabase,
+  DailyBlock,
   DURATION_PRESETS,
   ReportTimeframe,
 } from '../types';
@@ -52,6 +53,55 @@ const TIMEFRAME_OPTIONS: Array<{ id: ReportTimeframe; label: string }> = [
   { id: 'monthly', label: 'ماهانه' },
   { id: 'yearly', label: 'سالانه' },
 ];
+
+export function getHourlySlotNumber(startTime: string): number | null {
+  const sM = timeToMinutes(startTime);
+  if (sM === null) return null;
+  const startHour = Math.floor(sM / 60);
+  return startHour === 0 ? 24 : startHour;
+}
+
+export function buildHourlyReportSlots(blocks: DailyBlock[], referenceDate: string) {
+  const dayBlocks = blocks.filter((b) => b.date === referenceDate);
+  const buckets = new Map<number, DailyBlock[]>();
+  for (const b of dayBlocks) {
+    const slotHour = getHourlySlotNumber(b.startTime);
+    if (slotHour === null) continue;
+    const list = buckets.get(slotHour);
+    if (list) list.push(b);
+    else buckets.set(slotHour, [b]);
+  }
+
+  return Array.from({ length: 24 }, (_, i) => {
+    const h = i + 1;
+    const hhStr = String(h).padStart(2, '0');
+    const matched = buckets.get(h) ?? [];
+    let colorClass =
+      'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
+    if (matched.length > 0) {
+      if (matched.some((b) => b.state === 'missed')) {
+        colorClass =
+          'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
+      } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
+        colorClass =
+          'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
+      } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
+        colorClass =
+          'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
+      }
+    }
+    return {
+      h,
+      hhStr,
+      count: matched.length,
+      titles: matched.map((b) => b.title),
+      colorClass,
+      titleText: `${hhStr}:00 — ${
+        matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')
+      }`,
+    };
+  });
+}
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDate }) => {
   const [timeframe, setTimeframe] = useState<ReportTimeframe>('weekly');
@@ -155,44 +205,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
     };
   }, [rangeBlocks, doneBlocks, todayISO]);
 
-  const hourlySlots = useMemo(() => {
-    const dayBlocks = rangeBlocks.filter((b) => b.date === referenceDate);
-    return Array.from({ length: 24 }, (_, i) => {
-      const h = i + 1;
-      const hhStr = String(h).padStart(2, '0');
-      const matched = dayBlocks.filter((b) => {
-        const sM = timeToMinutes(b.startTime);
-        if (sM === null) return false;
-        const eM = timeToMinutes(b.endTime, { allow24AsEnd: true }) ?? sM;
-        const startH = Math.max(1, Math.floor(sM / 60) + (sM < 60 ? 1 : 0));
-        const endH = Math.min(24, Math.max(startH, Math.ceil(eM / 60)));
-        return h >= startH && h <= endH;
-      });
-      let colorClass =
-        'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
-      if (matched.length > 0) {
-        if (matched.some((b) => b.state === 'missed')) {
-          colorClass =
-            'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
-        } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
-          colorClass =
-            'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
-        } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
-          colorClass =
-            'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
-        }
-      }
-      return {
-        h,
-        hhStr,
-        count: matched.length,
-        colorClass,
-        titleText: `${hhStr}:00 — ${
-          matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')
-        }`,
-      };
-    });
-  }, [rangeBlocks, referenceDate]);
+  const hourlySlots = useMemo(
+    () => buildHourlyReportSlots(rangeBlocks, referenceDate),
+    [rangeBlocks, referenceDate]
+  );
 
   const filteredResolvedBlocks = useMemo(
     () =>
