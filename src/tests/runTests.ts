@@ -1220,7 +1220,7 @@ runTest('Section 11 Tests 1-16: Task Detail, Milestones, Time Logs, Daily Target
   return 'All 16 Section 11 tests (detail UI, milestones, logs, daily targets, anti-double-counting, migration, legacy) passed';
 });
 
-runTest('Section 12 Tests 1-10: ReportsView circular hourlySlots strictly maps by startTime only', () => {
+runTest('Section 12 Tests 1-15: ReportsView proportional hourly occupancy, interval union & visual fill', () => {
   const dayA = getTodayISO();
   const dayB = addDaysISO(dayA, 1);
 
@@ -1230,7 +1230,8 @@ runTest('Section 12 Tests 1-10: ReportsView circular hourlySlots strictly maps b
     startTime: string,
     endTime: string,
     date = dayA,
-    state: 'done' | 'missed' | 'pending' = 'done'
+    state: 'done' | 'missed' | 'pending' = 'done',
+    focusScore = 4
   ) => ({
     id,
     date,
@@ -1241,109 +1242,218 @@ runTest('Section 12 Tests 1-10: ReportsView circular hourlySlots strictly maps b
     targetMinutes: 60,
     isUnplanned: false,
     state,
-    focusScore: state === 'done' ? 4 : undefined,
+    focusScore: state === 'done' ? focusScore : undefined,
   });
 
-  const assertOnlySlotFilled = (
+  const assertSlotOccupancy = (
     slots: ReturnType<typeof buildHourlyReportSlots>,
-    expectedSlot: number,
-    expectedTitle: string
+    expected: Record<number, { minutes: number; percent: number; count?: number }>
   ) => {
     for (const s of slots) {
-      if (s.h === expectedSlot) {
-        assert.equal(s.count, 1, `Expected slot ${expectedSlot} count=1 for ${expectedTitle}`);
-        assert.ok(s.titleText.includes(expectedTitle), `Expected title in slot ${expectedSlot}`);
+      const exp = expected[s.h];
+      if (exp) {
+        assert.equal(s.occupiedMinutes, exp.minutes, `Slot ${s.h} occupiedMinutes mismatch`);
+        assert.equal(s.occupancyPercentage, exp.percent, `Slot ${s.h} occupancyPercentage mismatch`);
+        if (exp.count !== undefined) {
+          assert.equal(s.count, exp.count, `Slot ${s.h} count mismatch`);
+        }
       } else {
-        assert.equal(s.count, 0, `Expected slot ${s.h} empty for ${expectedTitle}, got ${s.count}`);
+        assert.equal(s.occupiedMinutes, 0, `Expected slot ${s.h} empty, got ${s.occupiedMinutes}m`);
+        assert.equal(s.occupancyPercentage, 0, `Expected slot ${s.h} 0%, got ${s.occupancyPercentage}%`);
+        assert.equal(s.count, 0, `Expected slot ${s.h} count=0`);
       }
     }
   };
 
-  // Test 1 & 8: 07:00..08:00 fills ONLY slot 7; slot 8 remains empty
-  const slots1 = buildHourlyReportSlots([makeBlock('b1', 'کلاس فالان', '07:00', '08:00')], dayA);
-  assertOnlySlotFilled(slots1, 7, 'کلاس فالان');
-  assert.equal(slots1.find((s) => s.h === 8)?.count, 0);
+  // Test 1: 07:00..08:00 fills ONLY slot 7 at 100%, slot 8 stays 0%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t1', 'کلاس فالان', '07:00', '08:00')], dayA),
+    { 7: { minutes: 60, percent: 100, count: 1 } }
+  );
 
-  // Test 2: 08:00..09:00 fills ONLY slot 8
-  const slots2 = buildHourlyReportSlots([makeBlock('b2', 'جلسه صبحگاهی', '08:00', '09:00')], dayA);
-  assertOnlySlotFilled(slots2, 8, 'جلسه صبحگاهی');
+  // Test 2: 07:30..08:30 fills slot 7 = 50% and slot 8 = 50%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t2', 'مطالعه صبح', '07:30', '08:30')], dayA),
+    {
+      7: { minutes: 30, percent: 50, count: 1 },
+      8: { minutes: 30, percent: 50, count: 1 },
+    }
+  );
 
-  // Test 3: 07:30..08:30 fills ONLY slot 7
-  const slots3 = buildHourlyReportSlots([makeBlock('b3', 'مرور درس', '07:30', '08:30')], dayA);
-  assertOnlySlotFilled(slots3, 7, 'مرور درس');
+  // Test 3: 09:15..10:45 fills slot 9 = 75% and slot 10 = 75%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t3', 'کار عمیق', '09:15', '10:45')], dayA),
+    {
+      9: { minutes: 45, percent: 75, count: 1 },
+      10: { minutes: 45, percent: 75, count: 1 },
+    }
+  );
 
-  // Test 4: 09:15..10:45 fills ONLY slot 9
-  const slots4 = buildHourlyReportSlots([makeBlock('b4', 'کار عمیق', '09:15', '10:45')], dayA);
-  assertOnlySlotFilled(slots4, 9, 'کار عمیق');
+  // Test 4: 10:00..10:15 fills slot 10 = 25%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t4', 'مرور کوتاه', '10:00', '10:15')], dayA),
+    { 10: { minutes: 15, percent: 25, count: 1 } }
+  );
 
-  // Test 5: 23:00..24:00 fills ONLY slot 23 (slot 24 remains empty)
-  const slots5 = buildHourlyReportSlots([makeBlock('b5', 'جمع‌بندی شب', '23:00', '24:00')], dayA);
-  assertOnlySlotFilled(slots5, 23, 'جمع‌بندی شب');
-  assert.equal(slots5.find((s) => s.h === 24)?.count, 0);
+  // 10:00..10:30 fills slot 10 = 50%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t4b', 'تمرین', '10:00', '10:30')], dayA),
+    { 10: { minutes: 30, percent: 50, count: 1 } }
+  );
 
-  // Test 6: 00:xx fills slot 24 (midnight slot) and NEVER merges with 01:xx (slot 1)
+  // Test 5: 10:00..11:00 fills ONLY slot 10 = 100%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t5', 'کلاس اصلی', '10:00', '11:00')], dayA),
+    { 10: { minutes: 60, percent: 100, count: 1 } }
+  );
+
+  // Test 6: 10:30..12:00 fills slot 10 = 50% and slot 11 = 100%, slot 12 = 0%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('t6', 'پروژه طولانی', '10:30', '12:00')], dayA),
+    {
+      10: { minutes: 30, percent: 50, count: 1 },
+      11: { minutes: 60, percent: 100, count: 1 },
+    }
+  );
+
+  // Test 7 & 9: Overlapping activities (10:00-10:40 and 10:20-10:50) -> union = 50m (83%), never > 60m or > 100%
+  const overlapSlots = buildHourlyReportSlots(
+    [
+      makeBlock('ov1', 'کلاس', '10:00', '10:40'),
+      makeBlock('ov2', 'مطالعه', '10:20', '10:50'),
+    ],
+    dayA
+  );
+  assertSlotOccupancy(overlapSlots, { 10: { minutes: 50, percent: 83, count: 2 } });
+  const ov10 = overlapSlots.find((s) => s.h === 10)!;
+  assert.ok(ov10.titleText.includes('کلاس') && ov10.titleText.includes('مطالعه'));
+  assert.ok(ov10.titleText.includes('۵۰ دقیقه فعالیت'));
+  assert.ok(ov10.titleText.includes('۸۳٪ اشغال'));
+
+  // Even 3 overlapping blocks covering 10:00..11:00 never exceed 60m / 100%
+  const cappedSlots = buildHourlyReportSlots(
+    [
+      makeBlock('cap1', 'الف', '10:00', '10:45'),
+      makeBlock('cap2', 'ب', '10:15', '11:00'),
+      makeBlock('cap3', 'ج', '10:00', '11:00'),
+    ],
+    dayA
+  );
+  assertSlotOccupancy(cappedSlots, { 10: { minutes: 60, percent: 100, count: 3 } });
+
+  // Test 8: Non-overlapping activities in the same hour sum accurately (10:00-10:15 + 10:30-10:50 = 35m, 58%)
+  const nonOverlapSlots = buildHourlyReportSlots(
+    [
+      makeBlock('no1', 'تماس', '10:00', '10:15'),
+      makeBlock('no2', 'خلاصه‌نویسی', '10:30', '10:50'),
+    ],
+    dayA
+  );
+  assertSlotOccupancy(nonOverlapSlots, { 10: { minutes: 35, percent: 58, count: 2 } });
+
+  // Test 10: 00:xx (slot 24) and 01:xx (slot 1) remain completely independent
   assert.equal(getHourlySlotNumber('00:00'), 24);
-  assert.equal(getHourlySlotNumber('00:45'), 24);
   assert.equal(getHourlySlotNumber('01:00'), 1);
-  assert.equal(getHourlySlotNumber('01:30'), 1);
-  const slots6 = buildHourlyReportSlots(
-    [
-      makeBlock('b6a', 'مطالعه نیمه‌شب', '00:25', '01:25'),
-      makeBlock('b6b', 'بامداد اول', '01:15', '02:00'),
-    ],
-    dayA
+  assertSlotOccupancy(
+    buildHourlyReportSlots(
+      [
+        makeBlock('m0', 'بامداد صفر', '00:00', '00:45'),
+        makeBlock('m1', 'بامداد یک', '01:00', '01:30'),
+      ],
+      dayA
+    ),
+    {
+      24: { minutes: 45, percent: 75, count: 1 },
+      1: { minutes: 30, percent: 50, count: 1 },
+    }
   );
-  assert.equal(slots6.find((s) => s.h === 24)?.count, 1);
-  assert.ok(slots6.find((s) => s.h === 24)?.titleText.includes('مطالعه نیمه‌شب'));
-  assert.equal(slots6.find((s) => s.h === 1)?.count, 1);
-  assert.ok(slots6.find((s) => s.h === 1)?.titleText.includes('بامداد اول'));
-  assert.equal(slots6.find((s) => s.h === 2)?.count, 0);
-
-  // Test 7: Two activities with same start hour aggregate in the same cell
-  const slots7 = buildHourlyReportSlots(
-    [
-      makeBlock('b7a', 'تماس اول', '10:00', '10:20'),
-      makeBlock('b7b', 'کدنویسی فوری', '10:35', '11:30'),
-    ],
-    dayA
+  // Crossing 00:30..01:15 splits cleanly into slot 24 (50%) and slot 1 (25%)
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('mcross', 'مرور شبانه', '00:30', '01:15')], dayA),
+    {
+      24: { minutes: 30, percent: 50, count: 1 },
+      1: { minutes: 15, percent: 25, count: 1 },
+    }
   );
-  const slot10 = slots7.find((s) => s.h === 10);
-  assert.equal(slot10?.count, 2);
-  assert.ok(slot10?.titleText.includes('تماس اول') && slot10?.titleText.includes('کدنویسی فوری'));
-  assert.equal(slots7.find((s) => s.h === 11)?.count, 0);
 
-  // Test 9: Invalid startTimes are ignored and never placed into any cell
-  const slots9 = buildHourlyReportSlots(
-    [
-      makeBlock('bad1', 'شروع ۲۴ نامعتبر', '24:00', '24:00'),
-      makeBlock('bad2', 'ساعت ۲۵', '25:00', '26:00'),
-      makeBlock('bad3', 'متن خراب', 'invalid', '09:00'),
-      makeBlock('bad4', 'خالی', '', '08:00'),
-    ],
-    dayA
+  // Test 11: 23:00..24:00 fills ONLY slot 23 at 100%, slot 24 stays 0%
+  assertSlotOccupancy(
+    buildHourlyReportSlots([makeBlock('late', 'جمع‌بندی شب', '23:00', '24:00')], dayA),
+    { 23: { minutes: 60, percent: 100, count: 1 } }
   );
-  assert.equal(slots9.every((s) => s.count === 0), true);
 
-  // Test 10: Changing target date replaces previous day's slot data completely
-  const multiDayBlocks = [
-    makeBlock('dA', 'برنامه دیروز', '07:00', '08:00', dayA),
-    makeBlock('dB', 'برنامه امروز جدید', '15:00', '16:00', dayB),
+  // Test 12: Invalid times or inverted/zero ranges are ignored
+  assertSlotOccupancy(
+    buildHourlyReportSlots(
+      [
+        makeBlock('inv1', 'شروع ۲۴', '24:00', '24:00'),
+        makeBlock('inv2', 'ساعت ۲۵', '25:00', '26:00'),
+        makeBlock('inv3', 'معکوس', '11:00', '10:00'),
+        makeBlock('inv4', 'مدت صفر', '10:00', '10:00'),
+        makeBlock('inv5', 'خراب', 'bad', '09:00'),
+        makeBlock('inv6', 'پایان خراب', '09:00', '24:59'),
+      ],
+      dayA
+    ),
+    {}
+  );
+
+  // Test 13: Date switch replaces previous day's data completely
+  const multiDay = [
+    makeBlock('d1', 'کار دیروز', '07:00', '08:00', dayA),
+    makeBlock('d2', 'کار فردا', '15:00', '15:30', dayB),
   ];
-  const slotsDayA = buildHourlyReportSlots(multiDayBlocks, dayA);
-  const slotsDayB = buildHourlyReportSlots(multiDayBlocks, dayB);
-  assertOnlySlotFilled(slotsDayA, 7, 'برنامه دیروز');
-  assertOnlySlotFilled(slotsDayB, 15, 'برنامه امروز جدید');
+  assertSlotOccupancy(buildHourlyReportSlots(multiDay, dayA), {
+    7: { minutes: 60, percent: 100, count: 1 },
+  });
+  assertSlotOccupancy(buildHourlyReportSlots(multiDay, dayB), {
+    15: { minutes: 30, percent: 50, count: 1 },
+  });
 
-  // Verify real ReportsView SSR output for "کلاس فالان" (07:00..08:00)
+  // Test 14: Timeframe filtering does not disrupt referenceDate slot calculation or KPIs
+  for (const tf of ['daily', 'weekly', 'monthly', 'yearly'] as const) {
+    const filtered = multiDay.filter((b) => isDateInRange(b.date, tf, dayA));
+    assertSlotOccupancy(buildHourlyReportSlots(filtered, dayA), {
+      7: { minutes: 60, percent: 100, count: 1 },
+    });
+    const expectedComplete = tf === 'daily' ? 1 : 2;
+    assert.equal(computePerformanceKPIs(filtered).completeCount, expectedComplete);
+  }
+
+  // Test 15 & Visual Fill SSR: Status color priority preserved and independent of occupancy %
+  const colorSlots = buildHourlyReportSlots(
+    [
+      makeBlock('c_green', 'موفق', '07:00', '07:15', dayA, 'done', 5),
+      makeBlock('c_amber', 'تمرکز پایین', '08:00', '08:30', dayA, 'done', 2),
+      makeBlock('c_red_1', 'موفق همزمان', '09:00', '09:30', dayA, 'done', 5),
+      makeBlock('c_red_2', 'لغوشده', '09:15', '09:45', dayA, 'missed'),
+    ],
+    dayA
+  );
+  assert.ok(colorSlots.find((s) => s.h === 7)?.fillClass.includes('emerald'));
+  assert.equal(colorSlots.find((s) => s.h === 7)?.occupancyPercentage, 25);
+  assert.ok(colorSlots.find((s) => s.h === 8)?.fillClass.includes('amber'));
+  assert.equal(colorSlots.find((s) => s.h === 8)?.occupancyPercentage, 50);
+  assert.ok(colorSlots.find((s) => s.h === 9)?.fillClass.includes('rose'));
+  assert.equal(colorSlots.find((s) => s.h === 9)?.occupancyPercentage, 75);
+
   const dbForReport = createEmptyDatabase();
-  dbForReport.blocks.push(makeBlock('r1', 'کلاس فالان', '07:00', '08:00', dayA, 'done'));
+  dbForReport.blocks.push(
+    makeBlock('r1', 'کلاس و مطالعه', '07:30', '08:30', dayA, 'done', 4),
+    makeBlock('r2', 'مرور کوتاه', '10:00', '10:15', dayA, 'done', 2)
+  );
   const reportHtml = renderToString(
     React.createElement(ReportsView, { db: dbForReport, onOpenMonitorForDate: () => {} })
   );
-  assert.ok(reportHtml.includes('07:00 — کلاس فالان'));
-  assert.ok(reportHtml.includes('08:00 — ساعت خالی'));
+  assert.ok(reportHtml.includes('data-occupancy="50"'));
+  assert.ok(reportHtml.includes('data-occupancy="25"'));
+  assert.ok(reportHtml.includes('height:50%'));
+  assert.ok(reportHtml.includes('height:25%'));
+  assert.ok(reportHtml.includes('۳۰ دقیقه فعالیت'));
+  assert.ok(reportHtml.includes('۵۰٪ اشغال'));
+  assert.ok(reportHtml.includes('کلاس و مطالعه'));
 
-  return 'All 10 ReportsView circular hourlySlots tests + SSR check passed';
+  return 'All 15 ReportsView proportional occupancy, union-of-intervals, color priority & SSR fill tests passed';
 });
 
 async function main() {

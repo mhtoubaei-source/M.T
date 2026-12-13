@@ -61,44 +61,101 @@ export function getHourlySlotNumber(startTime: string): number | null {
   return startHour === 0 ? 24 : startHour;
 }
 
+export function getSlotMinuteWindow(slotHour: number): [number, number] {
+  if (slotHour === 24) return [0, 60];
+  return [slotHour * 60, (slotHour + 1) * 60];
+}
+
+function computeUnionMinutes(intervals: ReadonlyArray<{ start: number; end: number }>): number {
+  if (intervals.length === 0) return 0;
+  const sorted = [...intervals].sort((a, b) => a.start - b.start || a.end - b.end);
+  let total = 0;
+  let curStart = sorted[0].start;
+  let curEnd = sorted[0].end;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const iv = sorted[i];
+    if (iv.start <= curEnd) {
+      curEnd = Math.max(curEnd, iv.end);
+    } else {
+      total += Math.max(0, curEnd - curStart);
+      curStart = iv.start;
+      curEnd = iv.end;
+    }
+  }
+  total += Math.max(0, curEnd - curStart);
+  return Math.min(60, Math.max(0, total));
+}
+
 export function buildHourlyReportSlots(blocks: DailyBlock[], referenceDate: string) {
   const dayBlocks = blocks.filter((b) => b.date === referenceDate);
-  const buckets = new Map<number, DailyBlock[]>();
+  const validTimedBlocks: Array<{ block: DailyBlock; startM: number; endM: number }> = [];
   for (const b of dayBlocks) {
-    const slotHour = getHourlySlotNumber(b.startTime);
-    if (slotHour === null) continue;
-    const list = buckets.get(slotHour);
-    if (list) list.push(b);
-    else buckets.set(slotHour, [b]);
+    const sM = timeToMinutes(b.startTime, { allow24AsEnd: false });
+    const eM = timeToMinutes(b.endTime, { allow24AsEnd: true });
+    if (sM === null || eM === null || eM <= sM) continue;
+    validTimedBlocks.push({ block: b, startM: sM, endM: eM });
   }
 
   return Array.from({ length: 24 }, (_, i) => {
     const h = i + 1;
     const hhStr = String(h).padStart(2, '0');
-    const matched = buckets.get(h) ?? [];
+    const [slotStart, slotEnd] = getSlotMinuteWindow(h);
+    const matched: DailyBlock[] = [];
+    const clippedIntervals: Array<{ start: number; end: number }> = [];
+
+    for (const item of validTimedBlocks) {
+      const overlapStart = Math.max(item.startM, slotStart);
+      const overlapEnd = Math.min(item.endM, slotEnd);
+      if (overlapEnd > overlapStart) {
+        matched.push(item.block);
+        clippedIntervals.push({ start: overlapStart, end: overlapEnd });
+      }
+    }
+
+    const occupiedMinutes = computeUnionMinutes(clippedIntervals);
+    const occupancyPercentage = Math.min(100, Math.max(0, Math.round((occupiedMinutes / 60) * 100)));
+
     let colorClass =
       'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
+    let fillClass = '';
+
     if (matched.length > 0) {
       if (matched.some((b) => b.state === 'missed')) {
         colorClass =
-          'border-rose-200 bg-rose-100 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200';
+          'border-rose-200 bg-[#F1F5F9]/40 text-rose-950 dark:border-rose-900/60 dark:bg-[#0F172A] dark:text-rose-100';
+        fillClass = 'bg-rose-200/85 dark:bg-rose-900/65';
       } else if (matched.some((b) => b.state === 'done' && (b.focusScore ?? 4) < 3)) {
         colorClass =
-          'border-amber-200 bg-amber-100 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200';
+          'border-amber-200 bg-[#F1F5F9]/40 text-amber-950 dark:border-amber-900/60 dark:bg-[#0F172A] dark:text-amber-100';
+        fillClass = 'bg-amber-200/85 dark:bg-amber-900/60';
       } else if (matched.every((b) => b.state === 'done' && (b.focusScore ?? 4) >= 3)) {
         colorClass =
-          'border-emerald-200 bg-emerald-100 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200';
+          'border-emerald-200 bg-[#F1F5F9]/40 text-emerald-950 dark:border-emerald-900/60 dark:bg-[#0F172A] dark:text-emerald-100';
+        fillClass = 'bg-emerald-200/85 dark:bg-emerald-900/65';
+      } else {
+        colorClass =
+          'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-700 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200';
+        fillClass = 'bg-slate-200/80 dark:bg-slate-700/60';
       }
     }
+
+    const hourFa = h.toLocaleString('fa-IR');
+    const rangeLabel = h === 24 ? '00:00 تا 01:00' : `${hhStr}:00 تا ${String(h + 1).padStart(2, '0')}:00`;
+    const titleText =
+      matched.length === 0
+        ? `ساعت ${hourFa} (${rangeLabel})\n۰ دقیقه فعالیت · ۰٪ اشغال\nساعت خالی`
+        : `ساعت ${hourFa} (${rangeLabel})\n${matched.length.toLocaleString('fa-IR')} فعالیت · ${occupiedMinutes.toLocaleString('fa-IR')} دقیقه فعالیت · ${occupancyPercentage.toLocaleString('fa-IR')}٪ اشغال\n${matched.map((b) => b.title).join('، ')}`;
+
     return {
       h,
       hhStr,
       count: matched.length,
+      occupiedMinutes,
+      occupancyPercentage,
       titles: matched.map((b) => b.title),
       colorClass,
-      titleText: `${hhStr}:00 — ${
-        matched.length === 0 ? 'ساعت خالی' : matched.map((b) => b.title).join('، ')
-      }`,
+      fillClass,
+      titleText,
     };
   });
 }
@@ -509,13 +566,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
             {hourlySlots.map((slot) => (
               <div
                 key={slot.h}
-                className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center tabular-nums ${slot.colorClass}`}
+                className={`relative flex min-h-[60px] flex-col items-center justify-center overflow-hidden rounded-xl border p-2 text-center tabular-nums ${slot.colorClass}`}
                 title={slot.titleText}
+                aria-label={slot.titleText}
+                data-occupancy={slot.occupancyPercentage}
               >
-                <span className="text-xs font-bold">{slot.hhStr}</span>
-                <span className="mt-0.5 text-[10px] opacity-80">
-                  {slot.count === 0 ? 'خالی' : `${slot.count.toLocaleString('fa-IR')} کاره`}
-                </span>
+                {slot.occupancyPercentage > 0 && slot.fillClass && (
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-300 ${slot.fillClass}`}
+                    style={{ height: `${slot.occupancyPercentage}%` }}
+                  />
+                )}
+                <div className="relative z-10 flex flex-col items-center">
+                  <span className="text-xs font-bold">{slot.hhStr}</span>
+                  <span className="mt-0.5 text-[10px] opacity-85">
+                    {slot.count === 0 ? 'خالی' : `${slot.count.toLocaleString('fa-IR')} کاره`}
+                  </span>
+                  {slot.occupancyPercentage > 0 && (
+                    <span className="text-[10px] font-semibold leading-tight opacity-90">
+                      {slot.occupancyPercentage.toLocaleString('fa-IR')}٪
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
