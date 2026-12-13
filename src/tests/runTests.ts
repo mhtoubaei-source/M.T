@@ -86,10 +86,15 @@ import App, { resolveTabFromSlug } from '../App';
 import { OverviewDashboard } from '../components/OverviewDashboard';
 import { TasksManager } from '../components/TasksManager';
 import {
+  buildScheduleHourlySlots,
   validateScheduleTimeRange,
   WeeklyScheduleBuilder,
 } from '../components/WeeklyScheduleBuilder';
-import { DailyPlannerBoard } from '../components/DailyPlannerBoard';
+import {
+  buildSuccessBlockPayload,
+  createSuccessClickController,
+  DailyPlannerBoard,
+} from '../components/DailyPlannerBoard';
 import { SmartAssistantView } from '../components/SmartAssistantView';
 import { FinanceManager } from '../components/FinanceManager';
 import { buildHourlyReportSlots, getHourlySlotNumber, ReportsView } from '../components/ReportsView';
@@ -1454,6 +1459,196 @@ runTest('Section 12 Tests 1-15: ReportsView proportional hourly occupancy, inter
   assert.ok(reportHtml.includes('کلاس و مطالعه'));
 
   return 'All 15 ReportsView proportional occupancy, union-of-intervals, color priority & SSR fill tests passed';
+});
+
+runTest('Section 13 Tests: WeeklyScheduleBuilder <-> ReportsView occupancy parity & DailyPlannerBoard quick-success double-click', async () => {
+  const dayA = getTodayISO();
+  const dayB = addDaysISO(dayA, 1);
+  const sample = createSampleDatabase();
+  const noop = () => {};
+
+  const makeBlock = (
+    id: string,
+    title: string,
+    startTime: string,
+    endTime: string,
+    date = dayA,
+    state: 'done' | 'missed' | 'pending' = 'pending',
+    targetMinutes = 60,
+    focusScore = 4
+  ) => ({
+    id,
+    date,
+    title,
+    domainId: 'academic',
+    startTime,
+    endTime,
+    targetMinutes,
+    isUnplanned: false,
+    state,
+    focusScore: state === 'done' ? focusScore : undefined,
+  });
+
+  // 1-12: Exact parity between WeeklyScheduleBuilder (buildScheduleHourlySlots) and ReportsView (buildHourlyReportSlots)
+  const parityCases = [
+    [makeBlock('p1', 'یک‌ساعته', '07:00', '08:00')],
+    [makeBlock('p2', 'نیم‌ساعت مرزی', '07:30', '08:30')],
+    [makeBlock('p3', 'نوددقیقه‌ای', '09:15', '10:45')],
+    [makeBlock('p4', 'کوتاه', '10:00', '10:15')],
+    [makeBlock('p5', 'طولانی', '10:30', '12:00')],
+    [
+      makeBlock('p6a', 'هم‌پوشان ۱', '10:00', '10:40'),
+      makeBlock('p6b', 'هم‌پوشان ۲', '10:20', '10:50'),
+    ],
+    [
+      makeBlock('p7a', 'غیرهم‌پوشان ۱', '10:00', '10:15'),
+      makeBlock('p7b', 'غیرهم‌پوشان ۲', '10:30', '10:50'),
+    ],
+    [
+      makeBlock('p8a', 'بامداد صفر', '00:15', '00:45'),
+      makeBlock('p8b', 'بامداد یک', '01:00', '01:30'),
+      makeBlock('p8c', 'آخر شب', '23:00', '24:00'),
+    ],
+  ];
+
+  for (const list of parityCases) {
+    const scheduleSlots = buildScheduleHourlySlots(list);
+    const reportSlots = buildHourlyReportSlots(list, dayA);
+    assert.equal(scheduleSlots.length, 24);
+    for (let i = 0; i < 24; i += 1) {
+      assert.equal(
+        scheduleSlots[i].occupiedMinutes,
+        reportSlots[i].occupiedMinutes,
+        `Occupied minutes mismatch at slot ${i + 1}`
+      );
+      assert.equal(
+        scheduleSlots[i].occupancyPercentage,
+        reportSlots[i].occupancyPercentage,
+        `Occupancy percentage mismatch at slot ${i + 1}`
+      );
+      assert.equal(scheduleSlots[i].count, reportSlots[i].count);
+    }
+  }
+
+  // Date isolation in WeeklyScheduleBuilder SSR & slot calculation
+  const scheduleHtml = renderToString(
+    React.createElement(WeeklyScheduleBuilder, {
+      domains: sample.domains,
+      blocks: [
+        makeBlock('ws1', 'برنامه صبح', '07:30', '08:30', dayA, 'pending', 60),
+        makeBlock('ws2', 'برنامه فردا', '14:00', '15:00', dayB, 'pending', 60),
+      ],
+      onSaveBlocksBatch: noop,
+      onSaveBlock: noop,
+      onDeleteBlock: noop,
+      onOpenMonitorForDate: noop,
+    })
+  );
+  assert.ok(scheduleHtml.includes('data-occupancy="50"'));
+  assert.ok(scheduleHtml.includes('height:50%'));
+  assert.ok(scheduleHtml.includes('برنامه صبح'));
+  assert.ok(scheduleHtml.includes('۳۰ دقیقه فعالیت'));
+
+  // Double-click quick success payload defaults (actualMinutes=targetMinutes, focusScore=4, done/done, resolvedAt)
+  const pendingCard = makeBlock('blk_quick', 'کدنویسی اصلی', '09:00', '10:15', dayA, 'pending', 75);
+  const quickPayload = buildSuccessBlockPayload(pendingCard, {
+    actualMinutes: pendingCard.targetMinutes,
+    focusScore: 4,
+    resolvedAt: '2026-12-12T10:00:00.000Z',
+  });
+  assert.equal(quickPayload.state, 'done');
+  assert.equal(quickPayload.outcome, 'done');
+  assert.equal(quickPayload.actualMinutes, 75);
+  assert.equal(quickPayload.focusScore, 4);
+  assert.equal(quickPayload.actualStartTime, '09:00');
+  assert.equal(quickPayload.actualEndTime, '10:15');
+  assert.equal(quickPayload.resolvedAt, '2026-12-12T10:00:00.000Z');
+
+  // Single-click vs double-click timer guard & duplicate prevention
+  const ctrl = createSuccessClickController(25);
+  let singleOpens = 0;
+  let quickSubmits = 0;
+
+  // Case A: Single click -> opens form after delay, never quick-submits
+  ctrl.handleClick('blk_1', 1, () => {
+    singleOpens += 1;
+  });
+  assert.equal(singleOpens, 0);
+  assert.equal(ctrl.hasPendingTimer('blk_1'), true);
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(singleOpens, 1);
+  assert.equal(quickSubmits, 0);
+
+  // Case B: Double click -> cancels pending single-click timer and executes quick submit ONCE
+  singleOpens = 0;
+  quickSubmits = 0;
+  ctrl.handleClick('blk_2', 1, () => {
+    singleOpens += 1;
+  });
+  ctrl.handleClick('blk_2', 2, () => {
+    singleOpens += 1;
+  });
+  const firstDbl = ctrl.handleDoubleClick('blk_2', () => {
+    ctrl.markSubmitting('blk_2');
+    quickSubmits += 1;
+  });
+  // Rapid duplicate double-click while submission in flight must be blocked
+  const dupDbl = ctrl.handleDoubleClick('blk_2', () => {
+    quickSubmits += 1;
+  });
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(firstDbl, true);
+  assert.equal(dupDbl, false);
+  assert.equal(singleOpens, 0, 'Single-click form must NOT open on double-click');
+  assert.equal(quickSubmits, 1, 'Quick success must execute exactly once');
+
+  // Case C: Undo clears submission lock so card can be completed again
+  ctrl.clearSubmission('blk_2');
+  const afterUndo = ctrl.handleDoubleClick('blk_2', () => {
+    ctrl.markSubmitting('blk_2');
+    quickSubmits += 1;
+  });
+  assert.equal(afterUndo, true);
+  assert.equal(quickSubmits, 2);
+
+  // Case D: Unmount cleanup cancels pending timers
+  ctrl.handleClick('blk_3', 1, () => {
+    singleOpens += 1;
+  });
+  assert.equal(ctrl.hasPendingTimer('blk_3'), true);
+  ctrl.clearAll();
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(singleOpens, 0);
+
+  // DailyPlannerBoard SSR contains double-click hint + mobile 1-tap quick submit + ActualExecutionModal + Edit/Delete/Undo
+  const boardHtml = renderToString(
+    React.createElement(DailyPlannerBoard, {
+      domains: sample.domains,
+      blocks: [
+        pendingCard,
+        makeBlock('blk_done', 'انجام‌شده', '11:00', '12:00', dayA, 'done', 60, 5),
+      ],
+      tasks: sample.tasks,
+      selectedDate: dayA,
+      onSelectDate: noop,
+      onSaveBlock: noop,
+      onDeleteBlock: noop,
+      onOpenSchedule: noop,
+      customDurationPresets: [],
+      customMissReasons: [],
+      onAddCustomDuration: noop,
+      onRemoveCustomDuration: noop,
+      onAddCustomMissReason: noop,
+      onRemoveCustomMissReason: noop,
+    })
+  );
+  assert.ok(boardHtml.includes('دوبار کلیک: ثبت فوری با زمان هدف'));
+  assert.ok(boardHtml.includes('aria-label="ثبت سریع موفقیت با زمان هدف"'));
+  assert.ok(boardHtml.includes('ثبت فوری'));
+  assert.ok(boardHtml.includes('ثبت عملکرد'));
+  assert.ok(boardHtml.includes('بازگردانی'));
+
+  return 'Schedule <-> Reports parity, WeeklyScheduleBuilder fill, and DailyPlannerBoard quick-success double-click verified';
 });
 
 async function main() {

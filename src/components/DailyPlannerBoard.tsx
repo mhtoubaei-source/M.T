@@ -75,6 +75,110 @@ function getClosestPresetOrTarget(targetMinutes: number): number {
   return targetMinutes;
 }
 
+export const SUCCESS_SINGLE_CLICK_DELAY_MS = 230;
+
+export function buildSuccessBlockPayload(
+  block: DailyBlock,
+  options?: {
+    actualMinutes?: number;
+    focusScore?: number;
+    resolvedAt?: string;
+  }
+): DailyBlock {
+  const mins = Math.max(
+    1,
+    Number(options?.actualMinutes ?? block.targetMinutes) || block.targetMinutes || 1
+  );
+  const focus = Math.min(5, Math.max(1, Number(options?.focusScore ?? 4) || 4));
+  return {
+    ...block,
+    state: 'done',
+    outcome: 'done',
+    actualTitle: undefined,
+    actualStartTime: block.startTime,
+    actualEndTime: block.endTime,
+    actualMinutes: mins,
+    focusScore: focus,
+    missReasonTag: undefined,
+    missReasonText: undefined,
+    replacementBlockId: undefined,
+    replacementTaskId: undefined,
+    resolvedAt: options?.resolvedAt ?? new Date().toISOString(),
+  };
+}
+
+export function createSuccessClickController(delayMs = SUCCESS_SINGLE_CLICK_DELAY_MS) {
+  const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const activeSubmissions = new Set<string>();
+
+  const cancelPendingSingleClick = (blockId: string) => {
+    const existing = pendingTimers.get(blockId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      pendingTimers.delete(blockId);
+    }
+  };
+
+  const clearAll = () => {
+    for (const timer of pendingTimers.values()) {
+      clearTimeout(timer);
+    }
+    pendingTimers.clear();
+    activeSubmissions.clear();
+  };
+
+  const handleClick = (
+    blockId: string,
+    detail: number,
+    onSingleClick: () => void
+  ) => {
+    if (activeSubmissions.has(blockId)) return;
+    cancelPendingSingleClick(blockId);
+    if (detail >= 2) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      pendingTimers.delete(blockId);
+      if (!activeSubmissions.has(blockId)) {
+        onSingleClick();
+      }
+    }, delayMs);
+    pendingTimers.set(blockId, timer);
+  };
+
+  const handleDoubleClick = (
+    blockId: string,
+    onQuickSuccess: () => void
+  ): boolean => {
+    cancelPendingSingleClick(blockId);
+    if (activeSubmissions.has(blockId)) return false;
+    onQuickSuccess();
+    return true;
+  };
+
+  const markSubmitting = (blockId: string): boolean => {
+    cancelPendingSingleClick(blockId);
+    if (activeSubmissions.has(blockId)) return false;
+    activeSubmissions.add(blockId);
+    return true;
+  };
+
+  const clearSubmission = (blockId: string) => {
+    activeSubmissions.delete(blockId);
+  };
+
+  return {
+    handleClick,
+    handleDoubleClick,
+    markSubmitting,
+    clearSubmission,
+    cancelPendingSingleClick,
+    clearAll,
+    hasPendingTimer: (blockId: string) => pendingTimers.has(blockId),
+    isSubmitting: (blockId: string) => activeSubmissions.has(blockId),
+  };
+}
+
 export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   domains,
   blocks,
@@ -145,12 +249,15 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [modalError, setModalError] = useState<string | null>(null);
   const flyingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deletingIdsRef = useRef<Set<string>>(new Set());
+  const successClickCtrlRef = useRef(createSuccessClickController());
 
   useEffect(() => {
+    const clickCtrl = successClickCtrlRef.current;
     return () => {
       if (flyingTimerRef.current) {
         clearTimeout(flyingTimerRef.current);
       }
+      clickCtrl.clearAll();
     };
   }, []);
 
@@ -211,6 +318,8 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       flyingTimerRef.current = null;
       setFlyingCard(null);
     }
+    successClickCtrlRef.current.cancelPendingSingleClick(id);
+    successClickCtrlRef.current.clearSubmission(id);
     if (editingBlock?.id === id) {
       closeAddEditModal();
     }
@@ -429,33 +538,31 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setActivePanel({ blockId: block.id, mode: 'missed' });
   };
 
-  const submitSuccessThrow = (block: DailyBlock, overrideMinutes?: number) => {
+  const submitSuccessThrow = (
+    block: DailyBlock,
+    overrideMinutes?: number,
+    overrideFocusScore?: number
+  ) => {
     if (flyingCard?.id === block.id) return;
+    if (!successClickCtrlRef.current.markSubmitting(block.id)) return;
     const mins = Math.max(
       1,
       Number(overrideMinutes ?? actualMinutesInput) || block.targetMinutes
     );
+    const resolvedFocus = overrideFocusScore ?? focusScoreInput;
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'right' });
 
     if (flyingTimerRef.current) clearTimeout(flyingTimerRef.current);
     flyingTimerRef.current = setTimeout(() => {
       flyingTimerRef.current = null;
-      onSaveBlock({
-        ...block,
-        state: 'done',
-        outcome: 'done',
-        actualTitle: undefined,
-        actualStartTime: block.startTime,
-        actualEndTime: block.endTime,
-        actualMinutes: mins,
-        focusScore: focusScoreInput,
-        missReasonTag: undefined,
-        missReasonText: undefined,
-        replacementBlockId: undefined,
-        replacementTaskId: undefined,
-        resolvedAt: new Date().toISOString(),
-      });
+      successClickCtrlRef.current.clearSubmission(block.id);
+      onSaveBlock(
+        buildSuccessBlockPayload(block, {
+          actualMinutes: mins,
+          focusScore: resolvedFocus,
+        })
+      );
       setFlyingCard(null);
       setLastThrown({ id: block.id, title: block.title, direction: 'right' });
     }, 280);
@@ -509,6 +616,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   };
 
   const handleUndoBlock = (block: DailyBlock) => {
+    successClickCtrlRef.current.clearSubmission(block.id);
     onSaveBlock({
       ...block,
       state: 'pending',
@@ -1329,27 +1437,66 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       </div>
 
                       {/* PHYSICAL RIGHT OPTION: موفقیت (سبز) */}
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (isDoneFormOpen) {
-                            setActivePanel(null);
-                          } else {
-                            openRightSuccessForm(block);
-                          }
-                        }}
-                        className={`flex w-24 shrink-0 flex-col items-center justify-center gap-1.5 border-l px-2 py-4 text-center transition-colors sm:w-28 ${
+                      <div
+                        className={`flex w-24 shrink-0 flex-col border-l transition-colors sm:w-28 ${
                           isDoneFormOpen || isDraggingRight
                             ? 'border-emerald-200 bg-emerald-600 text-white dark:border-emerald-900'
-                            : 'border-slate-100 bg-emerald-50/40 text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:bg-emerald-950/20 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
+                            : 'border-slate-100 bg-emerald-50/40 text-emerald-700 dark:border-slate-800 dark:bg-emerald-950/20 dark:text-emerald-400'
                         }`}
-                        title="موفقیت"
                       >
-                        <ArrowRight className="h-4 w-4" />
-                        <span className="text-xs font-bold leading-snug">موفقیت</span>
-                      </button>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            successClickCtrlRef.current.handleClick(
+                              block.id,
+                              e.detail,
+                              () => {
+                                if (isDoneFormOpen) {
+                                  setActivePanel(null);
+                                } else {
+                                  openRightSuccessForm(block);
+                                }
+                              }
+                            );
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            successClickCtrlRef.current.handleDoubleClick(
+                              block.id,
+                              () => submitSuccessThrow(block, block.targetMinutes, 4)
+                            );
+                          }}
+                          className={`flex flex-1 flex-col items-center justify-center gap-1.5 px-2 py-3 text-center transition-colors ${
+                            isDoneFormOpen || isDraggingRight
+                              ? 'hover:bg-emerald-700/40'
+                              : 'hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                          }`}
+                          title="موفقیت (تک‌کلیک: باز کردن فرم | دوبار کلیک: ثبت فوری با زمان هدف)"
+                        >
+                          <ArrowRight className="h-4 w-4" />
+                          <span className="text-xs font-bold leading-snug">موفقیت</span>
+                        </button>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            submitSuccessThrow(block, block.targetMinutes, 4);
+                          }}
+                          className={`flex items-center justify-center gap-1 border-t px-1.5 py-1.5 text-[10px] font-bold transition-colors ${
+                            isDoneFormOpen || isDraggingRight
+                              ? 'border-emerald-400/40 text-emerald-50 hover:bg-emerald-700/60'
+                              : 'border-emerald-200/70 text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-900/50 dark:text-emerald-300 dark:hover:bg-emerald-900/40'
+                          }`}
+                          aria-label="ثبت سریع موفقیت با زمان هدف"
+                          title={`ثبت فوری با زمان هدف (${block.targetMinutes.toLocaleString('fa-IR')} دقیقه و تمرکز ۴)`}
+                        >
+                          <Zap className="h-3 w-3" />
+                          <span>ثبت فوری</span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* INLINE FORM FOR RIGHT OPTION: موفقیت (Duration Presets + Custom Add + Double-Click Quick Submit + Keep Submit/Cancel Buttons) */}

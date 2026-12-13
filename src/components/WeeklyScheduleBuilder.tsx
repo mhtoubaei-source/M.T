@@ -17,6 +17,7 @@ import {
 import { DailyBlock, DomainCategory, NavTab } from '../types';
 import {
   addDaysISO,
+  computeHourlyOccupancySlots,
   formatJalaliShort,
   getNextDefaultTimeSlot,
   getPersianWeekDays,
@@ -201,6 +202,56 @@ interface Circular24HourTimelineProps {
   jalaliShort: string;
 }
 
+export function buildScheduleHourlySlots(dayBlocks: ReadonlyArray<DailyBlock>) {
+  return computeHourlyOccupancySlots(dayBlocks).map((slot) => {
+    const { h, hhStr, rangeLabel, matched, occupiedMinutes, occupancyPercentage } = slot;
+
+    let state: 'empty' | 'done' | 'missed' | 'pending' = 'empty';
+    if (matched.length > 0) {
+      if (matched.every((b) => b.state === 'done')) state = 'done';
+      else if (matched.some((b) => b.state === 'missed')) state = 'missed';
+      else state = 'pending';
+    }
+
+    let bgClass =
+      'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-300';
+    let fillClass = '';
+    if (state === 'done') {
+      bgClass =
+        'border-emerald-500 bg-[#F1F5F9]/40 text-emerald-950 dark:bg-[#0F172A] dark:text-emerald-100';
+      fillClass = 'bg-emerald-200/85 dark:bg-emerald-900/65';
+    } else if (state === 'missed') {
+      bgClass =
+        'border-rose-400 bg-[#F1F5F9]/40 text-rose-950 dark:bg-[#0F172A] dark:text-rose-100';
+      fillClass = 'bg-rose-200/85 dark:bg-rose-900/65';
+    } else if (state === 'pending') {
+      bgClass =
+        'border-[var(--app-accent)] bg-[#F1F5F9]/40 text-slate-900 dark:bg-[#0F172A] dark:text-white';
+      fillClass =
+        'bg-[color-mix(in_srgb,var(--app-accent)_22%,transparent)] dark:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)]';
+    }
+
+    const hourFa = h.toLocaleString('fa-IR');
+    const titleText =
+      matched.length === 0
+        ? `ساعت ${hourFa} (${rangeLabel})\n۰ دقیقه فعالیت · ۰٪ اشغال\nخالی (کلیک برای انتخاب شروع)`
+        : `ساعت ${hourFa} (${rangeLabel})\n${matched.length.toLocaleString('fa-IR')} فعالیت · ${occupiedMinutes.toLocaleString('fa-IR')} دقیقه فعالیت · ${occupancyPercentage.toLocaleString('fa-IR')}٪ اشغال\n${matched.map((b) => b.title).join('، ')}`;
+
+    return {
+      h,
+      hhStr,
+      state,
+      count: matched.length,
+      occupiedMinutes,
+      occupancyPercentage,
+      titles: matched.map((b) => b.title),
+      bgClass,
+      fillClass,
+      titleText,
+    };
+  });
+}
+
 const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo(({
   dayBlocks,
   onSelectHour,
@@ -208,36 +259,7 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo
   jalaliShort,
 }) => {
   const { hourSlots, totalTargetMins, totalAchievedMins, completionRatio } = useMemo(() => {
-    const slots = Array.from({ length: 24 }, (_, idx) => {
-      const h = idx + 1;
-      const hhStr = String(h).padStart(2, '0');
-      const matched: DailyBlock[] = [];
-      for (const b of dayBlocks) {
-        const sM = timeToMinutes(b.startTime);
-        if (sM === null) continue;
-        const eM = timeToMinutes(b.endTime, { allow24AsEnd: true }) ?? sM;
-        const startH = Math.max(1, Math.floor(sM / 60) + (sM < 60 ? 1 : 0));
-        const endH = Math.min(24, Math.max(startH, Math.ceil(eM / 60)));
-        if (h >= startH && h <= endH) {
-          matched.push(b);
-        }
-      }
-      let state: 'empty' | 'done' | 'missed' | 'pending' = 'empty';
-      if (matched.length > 0) {
-        if (matched.every((b) => b.state === 'done')) state = 'done';
-        else if (matched.some((b) => b.state === 'missed')) state = 'missed';
-        else state = 'pending';
-      }
-      return {
-        h,
-        hhStr,
-        state,
-        titleText:
-          matched.length > 0
-            ? `${hhStr}:00 — ${matched.map((b) => `${b.title} (${b.state})`).join('، ')}`
-            : `${hhStr}:00 (خالی - کلیک برای شروع)`,
-      };
-    });
+    const slots = buildScheduleHourlySlots(dayBlocks);
 
     let targetSum = 0;
     let achievedSum = 0;
@@ -292,31 +314,42 @@ const Circular24HourTimeline: React.FC<Circular24HourTimelineProps> = React.memo
       </div>
 
       <div className="mt-4 grid grid-cols-6 gap-2 sm:grid-cols-8 lg:grid-cols-12">
-        {hourSlots.map((slot) => {
-          let bgClass = 'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-300';
-          if (slot.state === 'done') {
-            bgClass = 'border-emerald-500 bg-emerald-100 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200';
-          } else if (slot.state === 'missed') {
-            bgClass = 'border-rose-400 bg-rose-100 text-rose-950 dark:bg-rose-950/60 dark:text-rose-200';
-          } else if (slot.state === 'pending') {
-            bgClass = 'border-[var(--app-accent)] bg-[color-mix(in_srgb,var(--app-accent)_14%,transparent)] text-slate-900 dark:text-white';
-          }
-
-          return (
-            <button
-              key={slot.h}
-              type="button"
-              onClick={() => onSelectHour(slot.h === 24 ? '23:00' : `${slot.hhStr}:00`)}
-              className={`group relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all tabular-nums ${bgClass}`}
-              title={slot.titleText}
-            >
+        {hourSlots.map((slot) => (
+          <button
+            key={slot.h}
+            type="button"
+            onClick={() => onSelectHour(slot.h === 24 ? '00:00' : `${slot.hhStr}:00`)}
+            className={`group relative flex min-h-[60px] flex-col items-center justify-center overflow-hidden rounded-xl border p-2 text-center transition-all tabular-nums ${slot.bgClass}`}
+            title={slot.titleText}
+            aria-label={slot.titleText}
+            data-occupancy={slot.occupancyPercentage}
+          >
+            {slot.occupancyPercentage > 0 && slot.fillClass && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-300 ${slot.fillClass}`}
+                style={{ height: `${slot.occupancyPercentage}%` }}
+              />
+            )}
+            <div className="relative z-10 flex flex-col items-center">
               <span className="text-xs font-extrabold">{slot.hhStr}</span>
-              <span className="mt-0.5 text-[9px] opacity-80">
-                {slot.state === 'done' ? 'موفق' : slot.state === 'missed' ? 'ناموفق' : slot.state === 'pending' ? 'در صف' : 'خالی'}
+              <span className="mt-0.5 text-[9px] opacity-85">
+                {slot.state === 'done'
+                  ? 'موفق'
+                  : slot.state === 'missed'
+                  ? 'ناموفق'
+                  : slot.state === 'pending'
+                  ? 'در صف'
+                  : 'خالی'}
               </span>
-            </button>
-          );
-        })}
+              {slot.occupancyPercentage > 0 && (
+                <span className="text-[10px] font-semibold leading-tight opacity-90">
+                  {slot.occupancyPercentage.toLocaleString('fa-IR')}٪
+                </span>
+              )}
+            </div>
+          </button>
+        ))}
       </div>
     </div>
   );

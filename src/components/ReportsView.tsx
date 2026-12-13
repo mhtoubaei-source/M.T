@@ -16,10 +16,12 @@ import {
 } from '../types';
 import {
   addDaysISO,
+  computeHourlyOccupancySlots,
   formatJalaliDate,
   formatJalaliMonthYear,
   formatJalaliShort,
   getCommitmentAlertState,
+  getHourlySlotWindow,
   getJalaliParts,
   getPersianWeekStartISO,
   getTodayISO,
@@ -62,58 +64,13 @@ export function getHourlySlotNumber(startTime: string): number | null {
 }
 
 export function getSlotMinuteWindow(slotHour: number): [number, number] {
-  if (slotHour === 24) return [0, 60];
-  return [slotHour * 60, (slotHour + 1) * 60];
-}
-
-function computeUnionMinutes(intervals: ReadonlyArray<{ start: number; end: number }>): number {
-  if (intervals.length === 0) return 0;
-  const sorted = [...intervals].sort((a, b) => a.start - b.start || a.end - b.end);
-  let total = 0;
-  let curStart = sorted[0].start;
-  let curEnd = sorted[0].end;
-  for (let i = 1; i < sorted.length; i += 1) {
-    const iv = sorted[i];
-    if (iv.start <= curEnd) {
-      curEnd = Math.max(curEnd, iv.end);
-    } else {
-      total += Math.max(0, curEnd - curStart);
-      curStart = iv.start;
-      curEnd = iv.end;
-    }
-  }
-  total += Math.max(0, curEnd - curStart);
-  return Math.min(60, Math.max(0, total));
+  return getHourlySlotWindow(slotHour);
 }
 
 export function buildHourlyReportSlots(blocks: DailyBlock[], referenceDate: string) {
   const dayBlocks = blocks.filter((b) => b.date === referenceDate);
-  const validTimedBlocks: Array<{ block: DailyBlock; startM: number; endM: number }> = [];
-  for (const b of dayBlocks) {
-    const sM = timeToMinutes(b.startTime, { allow24AsEnd: false });
-    const eM = timeToMinutes(b.endTime, { allow24AsEnd: true });
-    if (sM === null || eM === null || eM <= sM) continue;
-    validTimedBlocks.push({ block: b, startM: sM, endM: eM });
-  }
-
-  return Array.from({ length: 24 }, (_, i) => {
-    const h = i + 1;
-    const hhStr = String(h).padStart(2, '0');
-    const [slotStart, slotEnd] = getSlotMinuteWindow(h);
-    const matched: DailyBlock[] = [];
-    const clippedIntervals: Array<{ start: number; end: number }> = [];
-
-    for (const item of validTimedBlocks) {
-      const overlapStart = Math.max(item.startM, slotStart);
-      const overlapEnd = Math.min(item.endM, slotEnd);
-      if (overlapEnd > overlapStart) {
-        matched.push(item.block);
-        clippedIntervals.push({ start: overlapStart, end: overlapEnd });
-      }
-    }
-
-    const occupiedMinutes = computeUnionMinutes(clippedIntervals);
-    const occupancyPercentage = Math.min(100, Math.max(0, Math.round((occupiedMinutes / 60) * 100)));
+  return computeHourlyOccupancySlots(dayBlocks).map((slot) => {
+    const { h, hhStr, rangeLabel, matched, occupiedMinutes, occupancyPercentage } = slot;
 
     let colorClass =
       'border-[#E2E8F0] bg-[#F1F5F9]/50 text-slate-600 hover:border-slate-400 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-400';
@@ -140,7 +97,6 @@ export function buildHourlyReportSlots(blocks: DailyBlock[], referenceDate: stri
     }
 
     const hourFa = h.toLocaleString('fa-IR');
-    const rangeLabel = h === 24 ? '00:00 تا 01:00' : `${hhStr}:00 تا ${String(h + 1).padStart(2, '0')}:00`;
     const titleText =
       matched.length === 0
         ? `ساعت ${hourFa} (${rangeLabel})\n۰ دقیقه فعالیت · ۰٪ اشغال\nساعت خالی`

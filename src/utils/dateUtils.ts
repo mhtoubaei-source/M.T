@@ -593,3 +593,89 @@ export function getNextDefaultTimeSlot(
     duration: actualDuration,
   };
 }
+
+export interface HourlyOccupancySlot<T = { startTime: string; endTime: string }> {
+  h: number;
+  hhStr: string;
+  slotStartMinute: number;
+  slotEndMinute: number;
+  rangeLabel: string;
+  matched: T[];
+  occupiedMinutes: number;
+  occupancyPercentage: number;
+}
+
+export function getHourlySlotWindow(slotHour: number): [number, number] {
+  if (slotHour === 24) return [0, 60];
+  return [slotHour * 60, (slotHour + 1) * 60];
+}
+
+export function computeUnionMinutes(
+  intervals: ReadonlyArray<{ start: number; end: number }>
+): number {
+  if (intervals.length === 0) return 0;
+  const sorted = [...intervals].sort((a, b) => a.start - b.start || a.end - b.end);
+  let total = 0;
+  let curStart = sorted[0].start;
+  let curEnd = sorted[0].end;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const iv = sorted[i];
+    if (iv.start <= curEnd) {
+      curEnd = Math.max(curEnd, iv.end);
+    } else {
+      total += Math.max(0, curEnd - curStart);
+      curStart = iv.start;
+      curEnd = iv.end;
+    }
+  }
+  total += Math.max(0, curEnd - curStart);
+  return Math.min(60, Math.max(0, total));
+}
+
+export function computeHourlyOccupancySlots<T extends { startTime: string; endTime: string }>(
+  dayBlocks: ReadonlyArray<T>
+): Array<HourlyOccupancySlot<T>> {
+  const validTimedBlocks: Array<{ block: T; startM: number; endM: number }> = [];
+  for (const b of dayBlocks) {
+    const sM = timeToMinutes(b.startTime, { allow24AsEnd: false });
+    const eM = timeToMinutes(b.endTime, { allow24AsEnd: true });
+    if (sM === null || eM === null || eM <= sM) continue;
+    validTimedBlocks.push({ block: b, startM: sM, endM: eM });
+  }
+
+  return Array.from({ length: 24 }, (_, i) => {
+    const h = i + 1;
+    const hhStr = String(h).padStart(2, '0');
+    const [slotStart, slotEnd] = getHourlySlotWindow(h);
+    const matched: T[] = [];
+    const clippedIntervals: Array<{ start: number; end: number }> = [];
+
+    for (const item of validTimedBlocks) {
+      const overlapStart = Math.max(item.startM, slotStart);
+      const overlapEnd = Math.min(item.endM, slotEnd);
+      if (overlapEnd > overlapStart) {
+        matched.push(item.block);
+        clippedIntervals.push({ start: overlapStart, end: overlapEnd });
+      }
+    }
+
+    const occupiedMinutes = computeUnionMinutes(clippedIntervals);
+    const occupancyPercentage = Math.min(
+      100,
+      Math.max(0, Math.round((occupiedMinutes / 60) * 100))
+    );
+    const rangeLabel =
+      h === 24 ? '00:00 تا 01:00' : `${hhStr}:00 تا ${String(h + 1).padStart(2, '0')}:00`;
+
+    return {
+      h,
+      hhStr,
+      slotStartMinute: slotStart,
+      slotEndMinute: slotEnd,
+      rangeLabel,
+      matched,
+      occupiedMinutes,
+      occupancyPercentage,
+    };
+  });
+}
