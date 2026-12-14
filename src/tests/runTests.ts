@@ -51,6 +51,7 @@ import {
 } from '../storage/db';
 import { createEmptyDatabase, createSampleDatabase } from '../data/mockData';
 import {
+  buildBlocksCSV,
   escapeCsvCell,
   parseImportedDatabase,
 } from '../utils/exportUtils';
@@ -91,13 +92,22 @@ import {
   WeeklyScheduleBuilder,
 } from '../components/WeeklyScheduleBuilder';
 import {
+  buildMissedBlockPayload,
   buildSuccessBlockPayload,
+  buildUnplannedBlockPayload,
   createSuccessClickController,
   DailyPlannerBoard,
+  resolveUnplannedTaskDefaults,
 } from '../components/DailyPlannerBoard';
+import { ActualExecutionModal } from '../components/ActualExecutionModal';
 import { SmartAssistantView } from '../components/SmartAssistantView';
 import { FinanceManager } from '../components/FinanceManager';
-import { buildHourlyReportSlots, getHourlySlotNumber, ReportsView } from '../components/ReportsView';
+import {
+  buildHourlyReportSlots,
+  buildMissReasonSummary,
+  getHourlySlotNumber,
+  ReportsView,
+} from '../components/ReportsView';
 import { HeatmapCalendarView } from '../components/HeatmapCalendarView';
 import { GeneralSettingsView } from '../components/GeneralSettingsView';
 import { TaskDetailView } from '../components/TaskDetailView';
@@ -107,7 +117,12 @@ import {
   computeTaskProgressAnalytics,
   validateNewTimeLog,
 } from '../utils/taskProgressAnalytics';
-import type { TaskItem, TaskTimeLog } from '../types';
+import {
+  formatBlockMissReasonsDisplay,
+  getBlockMissReasons,
+  normalizeMissReasonsList,
+} from '../utils/formatters';
+import type { DailyBlock, TaskItem, TaskTimeLog } from '../types';
 
 interface TestResult {
   name: string;
@@ -1649,6 +1664,326 @@ runTest('Section 13 Tests: WeeklyScheduleBuilder <-> ReportsView occupancy parit
   assert.ok(boardHtml.includes('بازگردانی'));
 
   return 'Schedule <-> Reports parity, WeeklyScheduleBuilder fill, and DailyPlannerBoard quick-success double-click verified';
+});
+
+runTest('Section 14 Tests: Unplanned task linking, ActualExecutionModal deduplication, and multi-select miss reasons with legacy compatibility', () => {
+  const today = getTodayISO();
+  const sample = createSampleDatabase();
+  const noop = () => {};
+
+  const linkedTask: TaskItem = {
+    id: 'tsk_unplanned_target',
+    title: 'تکمیل گزارش پایان‌نامه',
+    domainId: 'academic',
+    priority: 'high',
+    status: 'in_progress',
+    dueDate: today,
+    deliverable: 'نسخه کامل فصل سوم',
+    dailyTargetMinutes: 120,
+    createdAt: today,
+  };
+  const allTasks = [linkedTask, ...sample.tasks];
+
+  // 1-4: Unplanned task dropdown defaults, editable title, linkedTaskId saved & standalone option
+  const resolvedWithTask = resolveUnplannedTaskDefaults(allTasks, linkedTask.id, sample.domains);
+  assert.equal(resolvedWithTask.linkedTaskId, linkedTask.id);
+  assert.equal(resolvedWithTask.title, linkedTask.title);
+  assert.equal(resolvedWithTask.domainId, 'academic');
+
+  const resolvedWithoutTask = resolveUnplannedTaskDefaults(allTasks, '', sample.domains);
+  assert.equal(resolvedWithoutTask.linkedTaskId, '');
+
+  const unplannedLinkedBlock = buildUnplannedBlockPayload({
+    id: 'blk_unp_linked',
+    date: today,
+    title: 'نگارش فصل سوم پایان‌نامه (ویرایش‌شده)',
+    domainId: resolvedWithTask.domainId,
+    minutes: 45,
+    focusScore: 5,
+    linkedTaskId: resolvedWithTask.linkedTaskId,
+    startTime: '10:00',
+    endTime: '10:45',
+    resolvedAt: '2026-12-14T10:45:00.000Z',
+  });
+  assert.equal(unplannedLinkedBlock.isUnplanned, true);
+  assert.equal(unplannedLinkedBlock.linkedTaskId, linkedTask.id);
+  assert.equal(unplannedLinkedBlock.title, 'نگارش فصل سوم پایان‌نامه (ویرایش‌شده)');
+  assert.equal(unplannedLinkedBlock.actualMinutes, 45);
+  assert.equal(unplannedLinkedBlock.state, 'done');
+
+  const unplannedStandaloneBlock = buildUnplannedBlockPayload({
+    id: 'blk_unp_standalone',
+    date: today,
+    title: 'تماس تلفنی اضطراری',
+    domainId: 'work',
+    minutes: 20,
+    focusScore: 3,
+    linkedTaskId: '',
+    startTime: '11:00',
+    endTime: '11:20',
+    resolvedAt: '2026-12-14T11:20:00.000Z',
+  });
+  assert.equal(unplannedStandaloneBlock.isUnplanned, true);
+  assert.equal(unplannedStandaloneBlock.linkedTaskId, undefined);
+
+  // 5-6: TaskDetailView + analytics traceability, anti-double-counting, and deleted-task resilience
+  const manualTimeLog: TaskTimeLog = {
+    id: 'tlog_overlap',
+    taskId: linkedTask.id,
+    title: 'ثبت دستی هم‌پوشان',
+    date: today,
+    startTime: '10:15',
+    endTime: '10:30',
+    durationMinutes: 15,
+    source: 'manual',
+    createdAt: today,
+  };
+  const dbWithUnplanned = createEmptyDatabase();
+  dbWithUnplanned.tasks = [linkedTask];
+  dbWithUnplanned.blocks = [unplannedLinkedBlock, unplannedStandaloneBlock];
+  dbWithUnplanned.taskTimeLogs = [manualTimeLog];
+
+  // Persist & reload from localStorage
+  memStore.clear();
+  saveDatabase(dbWithUnplanned);
+  const reloaded = loadDatabaseWithStatus();
+  assert.equal(reloaded.status, 'ok');
+  const reloadedLinked = reloaded.db.blocks.find((b) => b.id === 'blk_unp_linked');
+  assert.equal(reloadedLinked?.linkedTaskId, linkedTask.id);
+  assert.equal(reloadedLinked?.isUnplanned, true);
+
+  const taskAnalytics = computeTaskProgressAnalytics({
+    task: linkedTask,
+    blocks: reloaded.db.blocks,
+    taskTimeLogs: reloaded.db.taskTimeLogs ?? [],
+    selectedDate: today,
+  });
+  // Manual log 10:15-10:30 (15m) is contained inside unplanned block 10:00-10:45 (45m) -> deduplicated total is 45m, not 60m!
+  assert.equal(taskAnalytics.totalActualMinutes, 45);
+  assert.equal(taskAnalytics.linkedBlocks.length, 1);
+
+  const kpis = computePerformanceKPIs(reloaded.db.blocks);
+  assert.equal(kpis.actualTotalMinutes, 65); // 45 + 20
+  assert.equal(kpis.unplannedMinutes, 65);
+
+  const taskDetailHtml = renderToString(
+    React.createElement(TaskDetailView, {
+      task: linkedTask,
+      domains: reloaded.db.domains,
+      blocks: reloaded.db.blocks,
+      taskTimeLogs: reloaded.db.taskTimeLogs ?? [],
+      onBack: noop,
+      onSaveTask: noop,
+      onEditTaskMeta: noop,
+      onScheduleTask: noop,
+      onSaveTimeLog: noop,
+      onDeleteTimeLog: noop,
+      onOpenMonitorForDate: noop,
+    })
+  );
+  assert.ok(taskDetailHtml.includes('نگارش فصل سوم پایان‌نامه (ویرایش‌شده)'));
+  assert.ok(taskDetailHtml.includes('خارج از برنامه'));
+
+  // Deleted task resilience: removing linkedTask from tasks leaves DailyBlock intact & DailyPlannerBoard renders safely
+  const boardAfterTaskDeleteHtml = renderToString(
+    React.createElement(DailyPlannerBoard, {
+      domains: reloaded.db.domains,
+      blocks: reloaded.db.blocks,
+      tasks: [], // linkedTask deleted
+      selectedDate: today,
+      onSelectDate: noop,
+      onSaveBlock: noop,
+      onDeleteBlock: noop,
+      onOpenSchedule: noop,
+      customDurationPresets: [],
+      customMissReasons: [],
+      onAddCustomDuration: noop,
+      onRemoveCustomDuration: noop,
+      onAddCustomMissReason: noop,
+      onRemoveCustomMissReason: noop,
+    })
+  );
+  assert.ok(boardAfterTaskDeleteHtml.includes('نگارش فصل سوم پایان‌نامه (ویرایش‌شده)'));
+  assert.ok(boardAfterTaskDeleteHtml.includes('خارج از برنامه'));
+
+  // 7-8: ActualExecutionModal removes duplicate 'انجام شد' and 'انجام نشد' while preserving 'انجام ناقص شد' and 'جایگزین شد'
+  const pendingBlock: DailyBlock = {
+    id: 'blk_pending_exec',
+    date: today,
+    title: 'مرور الگوریتم‌ها',
+    domainId: 'academic',
+    startTime: '14:00',
+    endTime: '15:00',
+    targetMinutes: 60,
+    isUnplanned: false,
+    state: 'pending',
+  };
+  const execModalHtml = renderToString(
+    React.createElement(ActualExecutionModal, {
+      block: pendingBlock,
+      tasks: allTasks,
+      allBlocks: [pendingBlock],
+      domains: sample.domains,
+      onClose: noop,
+      onSaveExecution: noop,
+    })
+  );
+  assert.ok(execModalHtml.includes('انجام ناقص شد'));
+  assert.ok(execModalHtml.includes('جایگزین شد'));
+  assert.ok(!execModalHtml.includes('>انجام شد<'));
+  assert.ok(!execModalHtml.includes('>انجام نشد<'));
+
+  // DailyPlannerBoard still preserves right-side 'موفقیت' and left-side 'عدم تحقق برنامه' + Edit/Delete/Undo
+  const pendingBoardHtml = renderToString(
+    React.createElement(DailyPlannerBoard, {
+      domains: sample.domains,
+      blocks: [pendingBlock],
+      tasks: allTasks,
+      selectedDate: today,
+      onSelectDate: noop,
+      onSaveBlock: noop,
+      onDeleteBlock: noop,
+      onOpenSchedule: noop,
+      customDurationPresets: [],
+      customMissReasons: [],
+      onAddCustomDuration: noop,
+      onRemoveCustomDuration: noop,
+      onAddCustomMissReason: noop,
+      onRemoveCustomMissReason: noop,
+    })
+  );
+  assert.ok(pendingBoardHtml.includes('موفقیت'));
+  assert.ok(pendingBoardHtml.includes('عدم تحقق برنامه'));
+  assert.ok(pendingBoardHtml.includes('ثبت عملکرد'));
+  assert.ok(pendingBoardHtml.includes('aria-label="ویرایش برنامه"'));
+  assert.ok(pendingBoardHtml.includes('aria-label="حذف برنامه"'));
+
+  // 9-16: Multi-select miss reasons + custom + empty + legacy missReasonTag compatibility + Reports & CSV
+  const multiReasonMissed = buildMissedBlockPayload(pendingBlock, {
+    reasons: ['خستگی / کمبود انرژی', 'کار غیرمنتظره', 'خستگی / کمبود انرژی', 'ترافیک غیرمنتظره'],
+    text: 'با وجود برنامه‌ریزی، جلسه فوری پیش آمد',
+    resolvedAt: '2026-12-14T15:10:00.000Z',
+  });
+  assert.deepEqual(multiReasonMissed.missReasons, [
+    'خستگی / کمبود انرژی',
+    'کار غیرمنتظره',
+    'ترافیک غیرمنتظره',
+  ]);
+  assert.equal(multiReasonMissed.missReasonTag, undefined);
+  assert.equal(multiReasonMissed.missReasonText, 'با وجود برنامه‌ریزی، جلسه فوری پیش آمد');
+  assert.deepEqual(getBlockMissReasons(multiReasonMissed), [
+    'خستگی / کمبود انرژی',
+    'کار غیرمنتظره',
+    'ترافیک غیرمنتظره',
+  ]);
+
+  // Empty miss reasons submission allowed
+  const emptyReasonMissed = buildMissedBlockPayload(
+    { ...pendingBlock, id: 'blk_missed_empty' },
+    { reasons: [], text: '' }
+  );
+  assert.equal(emptyReasonMissed.state, 'missed');
+  assert.equal(emptyReasonMissed.missReasons, undefined);
+  assert.equal(emptyReasonMissed.missReasonTag, undefined);
+  assert.deepEqual(getBlockMissReasons(emptyReasonMissed), []);
+
+  // Legacy block with ONLY missReasonTag (no missReasons) remains readable & non-broken
+  const legacyMissedBlock: DailyBlock = {
+    id: 'blk_legacy_missed',
+    date: today,
+    title: 'تمرین قدیمی',
+    domainId: 'academic',
+    startTime: '08:00',
+    endTime: '09:00',
+    targetMinutes: 60,
+    isUnplanned: false,
+    state: 'missed',
+    outcome: 'missed',
+    missReasonTag: 'کمبود زمان',
+    missReasonText: 'تداخل کلاس',
+  };
+  assert.deepEqual(getBlockMissReasons(legacyMissedBlock), ['کمبود زمان']);
+  assert.equal(formatBlockMissReasonsDisplay(legacyMissedBlock), 'کمبود زمان — تداخل کلاس');
+
+  // Persist multi-reason + legacy + empty missed blocks in DB and verify sanitizeDatabaseDetailed preserves all cleanly
+  const dbWithMissed = createEmptyDatabase();
+  dbWithMissed.blocks = [multiReasonMissed, legacyMissedBlock, emptyReasonMissed];
+  memStore.clear();
+  saveDatabase(dbWithMissed);
+  const reloadedMissed = loadDatabaseWithStatus();
+  assert.equal(reloadedMissed.status, 'ok');
+  const sanitizedReport = sanitizeDatabaseDetailed(reloadedMissed.db);
+  assert.ok(sanitizedReport);
+  const storedMulti = sanitizedReport.db.blocks.find((b) => b.id === multiReasonMissed.id);
+  const storedLegacy = sanitizedReport.db.blocks.find((b) => b.id === legacyMissedBlock.id);
+  assert.deepEqual(storedMulti?.missReasons, [
+    'خستگی / کمبود انرژی',
+    'کار غیرمنتظره',
+    'ترافیک غیرمنتظره',
+  ]);
+  assert.equal(storedMulti?.missReasonTag, undefined);
+  assert.equal(storedLegacy?.missReasonTag, 'کمبود زمان');
+  assert.equal(storedLegacy?.missReasons, undefined);
+
+  // ReportsView aggregation + SSR + CSV export
+  const summary = buildMissReasonSummary(sanitizedReport.db.blocks.filter((b) => b.state === 'missed'));
+  assert.deepEqual(
+    summary.map((s) => `${s.reason}:${s.count}`).sort(),
+    [
+      'بدون توضیح:1',
+      'ترافیک غیرمنتظره:1',
+      'خستگی / کمبود انرژی:1',
+      'کار غیرمنتظره:1',
+      'کمبود زمان:1',
+    ].sort()
+  );
+
+  const reportsHtml = renderToString(
+    React.createElement(ReportsView, {
+      db: sanitizedReport.db,
+      onOpenMonitorForDate: noop,
+    })
+  );
+  assert.ok(reportsHtml.includes('خستگی / کمبود انرژی، کار غیرمنتظره، ترافیک غیرمنتظره — با وجود برنامه‌ریزی، جلسه فوری پیش آمد'));
+  assert.ok(reportsHtml.includes('کمبود زمان — تداخل کلاس'));
+  assert.ok(reportsHtml.includes('ثبت بدون توضیح'));
+
+  const csvOut = buildBlocksCSV(sanitizedReport.db);
+  assert.ok(csvOut.includes('خستگی / کمبود انرژی، کار غیرمنتظره، ترافیک غیرمنتظره'));
+  assert.ok(csvOut.includes('کمبود زمان'));
+
+  // DailyPlannerBoard SSR renders multiple reason badges & Undo/Edit/Delete for missed cards
+  const missedBoardHtml = renderToString(
+    React.createElement(DailyPlannerBoard, {
+      domains: sanitizedReport.db.domains,
+      blocks: sanitizedReport.db.blocks,
+      tasks: allTasks,
+      selectedDate: today,
+      onSelectDate: noop,
+      onSaveBlock: noop,
+      onDeleteBlock: noop,
+      onOpenSchedule: noop,
+      customDurationPresets: [],
+      customMissReasons: ['ترافیک غیرمنتظره'],
+      onAddCustomDuration: noop,
+      onRemoveCustomDuration: noop,
+      onAddCustomMissReason: noop,
+      onRemoveCustomMissReason: noop,
+    })
+  );
+  assert.ok(missedBoardHtml.includes('خستگی / کمبود انرژی'));
+  assert.ok(missedBoardHtml.includes('کار غیرمنتظره'));
+  assert.ok(missedBoardHtml.includes('ترافیک غیرمنتظره'));
+  assert.ok(missedBoardHtml.includes('کمبود زمان'));
+  assert.ok(missedBoardHtml.includes('بازگردانی'));
+
+  // normalizeMissReasonsList deduplicates and trims cleanly
+  assert.deepEqual(
+    normalizeMissReasonsList(['  دلیل اول  ', 'دلیل اول', '', 'دلیل دوم']),
+    ['دلیل اول', 'دلیل دوم']
+  );
+
+  return 'All Section 14 unplanned task linking, modal deduplication, and multi-select miss reasons (with legacy compatibility) tests passed';
 });
 
 async function main() {

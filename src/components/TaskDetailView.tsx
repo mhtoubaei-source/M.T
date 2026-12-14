@@ -1404,6 +1404,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                       >
                         {entry.source === 'daily_block' ? 'برنامه روزانه' : 'گزارش مستقل'}
                       </span>
+                      {entry.blockRef?.isUnplanned && (
+                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                          خارج از برنامه
+                        </span>
+                      )}
                       {msName && (
                         <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
                           مرحله: {msName}
@@ -1526,6 +1531,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                       >
                         {badge.label}
                       </span>
+                      {block.isUnplanned && (
+                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                          خارج از برنامه
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums dark:text-slate-400">
                       <span>{formatJalaliDate(block.date)}</span>

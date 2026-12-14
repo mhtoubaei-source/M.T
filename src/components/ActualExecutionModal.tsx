@@ -2,17 +2,24 @@ import React, { useMemo, useState } from 'react';
 import {
   Search,
   X,
+  Check,
   CheckCircle2,
   AlertTriangle,
   CalendarClock,
+  Plus,
 } from 'lucide-react';
-import { DailyBlock, DomainCategory, ExecutionOutcome, TaskItem } from '../types';
+import { DailyBlock, DomainCategory, ExecutionOutcome, MISS_REASON_TAGS, TaskItem } from '../types';
 import {
   formatJalaliShort,
   isValidISODate,
   validateTimeRange,
 } from '../utils/dateUtils';
-import { formatMinutesToPersian, generateId } from '../utils/formatters';
+import {
+  formatMinutesToPersian,
+  generateId,
+  getBlockMissReasons,
+  normalizeMissReasonsList,
+} from '../utils/formatters';
 import {
   checkBlockOverlap,
   findRescheduleSuggestions,
@@ -38,7 +45,9 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
   onSaveExecution,
 }) => {
   const initialOutcome: ExecutionOutcome =
-    block.outcome ?? (block.state === 'missed' ? 'missed' : 'done');
+    block.state === 'pending'
+      ? 'incomplete'
+      : block.outcome ?? (block.state === 'missed' ? 'missed' : 'done');
 
   const [outcome, setOutcome] = useState<ExecutionOutcome>(initialOutcome);
   const [actualTitle, setActualTitle] = useState<string>(
@@ -55,7 +64,10 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
     block.actualMinutes ?? block.targetMinutes
   );
   const [focusScore, setFocusScore] = useState<number>(block.focusScore ?? 4);
-  const [reasonTag, setReasonTag] = useState<string>(block.missReasonTag ?? '');
+  const [selectedReasons, setSelectedReasons] = useState<string[]>(() =>
+    getBlockMissReasons(block)
+  );
+  const [customReasonDraft, setCustomReasonDraft] = useState<string>('');
   const [reasonText, setReasonText] = useState<string>(block.missReasonText ?? '');
   const [replacementTaskId, setReplacementTaskId] = useState<string>(
     block.replacementTaskId ?? ''
@@ -290,6 +302,12 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
       };
     }
 
+    const mergedReasons = normalizeMissReasonsList(
+      customReasonDraft.trim()
+        ? [...selectedReasons, customReasonDraft.trim()]
+        : selectedReasons
+    );
+
     const updated: DailyBlock = {
       ...block,
       state: outcome === 'missed' ? 'missed' : 'done',
@@ -299,7 +317,8 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
       actualEndTime: outcome === 'missed' ? undefined : validatedEnd,
       actualMinutes: outcome === 'missed' ? undefined : duration,
       focusScore: outcome === 'missed' ? undefined : focusScore,
-      missReasonTag: reasonTag.trim() || undefined,
+      missReasonTag: mergedReasons.length === 1 ? mergedReasons[0] : undefined,
+      missReasons: mergedReasons.length > 0 ? mergedReasons : undefined,
       missReasonText: reasonText.trim() || undefined,
       replacementBlockId:
         outcome === 'replaced' && replacementBlockId ? replacementBlockId : undefined,
@@ -353,16 +372,14 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
         )}
 
         <div className="mt-5 space-y-5">
-          {/* Section 1: Outcomes */}
+          {/* Section 1: Independent Execution Outcomes (duplicate موفقیت/عدم موفقیت are handled via card right/left controls) */}
           <div>
             <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
               ۱. وضعیت اجرای فعالیت
             </label>
-            <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2.5">
               {[
-                { id: 'done', label: 'انجام شد', color: 'emerald' },
                 { id: 'incomplete', label: 'انجام ناقص شد', color: 'amber' },
-                { id: 'missed', label: 'انجام نشد', color: 'rose' },
                 { id: 'replaced', label: 'جایگزین شد', color: 'blue' },
               ].map((opt) => {
                 const isSelected = outcome === opt.id;
@@ -374,18 +391,14 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
                       const nextOutcome = opt.id as ExecutionOutcome;
                       setOutcome(nextOutcome);
                       setFormError(null);
-                      if (nextOutcome === 'done' || nextOutcome === 'replaced') {
+                      if (nextOutcome === 'replaced') {
                         setRescheduleMode('none');
                       }
                     }}
                     className={`rounded-xl border p-3 text-center text-xs font-bold transition-all ${
                       isSelected
-                        ? opt.color === 'emerald'
-                          ? 'border-emerald-600 bg-emerald-600 text-white shadow'
-                          : opt.color === 'amber'
+                        ? opt.color === 'amber'
                           ? 'border-amber-600 bg-amber-600 text-white shadow'
-                          : opt.color === 'rose'
-                          ? 'border-rose-600 bg-rose-600 text-white shadow'
                           : 'border-blue-600 bg-blue-600 text-white shadow'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                     }`}
@@ -540,19 +553,70 @@ export const ActualExecutionModal: React.FC<ActualExecutionModalProps> = ({
             </div>
           )}
 
-          {/* Section 4: Reason & Notes */}
+          {/* Section 4: Multi-select Reasons & Notes */}
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                علت تغییر یا عدم تحقق برنامه (اختیاری)
+                علت تغییر یا عدم تحقق برنامه (اختیاری، چندانتخابی)
               </label>
-              <input
-                type="text"
-                value={reasonTag}
-                onChange={(e) => setReasonTag(e.target.value)}
-                placeholder="مثلاً: تداخل برنامه، خستگی، تماس فوری..."
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {normalizeMissReasonsList([...MISS_REASON_TAGS, ...selectedReasons]).map((tag) => {
+                  const isChecked = selectedReasons.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={isChecked}
+                      onClick={() =>
+                        setSelectedReasons((prev) =>
+                          prev.includes(tag)
+                            ? prev.filter((item) => item !== tag)
+                            : normalizeMissReasonsList([...prev, tag])
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        isChecked
+                          ? 'border-rose-600 bg-rose-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      {isChecked && <Check className="h-3 w-3" />}
+                      <span>{tag}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customReasonDraft}
+                  onChange={(e) => setCustomReasonDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const cleaned = customReasonDraft.trim();
+                      if (!cleaned) return;
+                      setSelectedReasons((prev) => normalizeMissReasonsList([...prev, cleaned]));
+                      setCustomReasonDraft('');
+                    }
+                  }}
+                  placeholder="افزودن علت دیگر..."
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleaned = customReasonDraft.trim();
+                    if (!cleaned) return;
+                    setSelectedReasons((prev) => normalizeMissReasonsList([...prev, cleaned]));
+                    setCustomReasonDraft('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  افزودن
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">

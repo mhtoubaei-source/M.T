@@ -38,10 +38,12 @@ import { computeTaskProgressAnalytics } from '../utils/taskProgressAnalytics';
 
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import {
+  formatBlockMissReasonsDisplay,
   formatCurrency,
   formatMinutesToPersian,
   formatPercent,
   formatScore,
+  getBlockMissReasons,
 } from '../utils/formatters';
 
 interface ReportsViewProps {
@@ -114,6 +116,25 @@ export function buildHourlyReportSlots(blocks: DailyBlock[], referenceDate: stri
       titleText,
     };
   });
+}
+
+export function buildMissReasonSummary(
+  missedBlocks: ReadonlyArray<DailyBlock>
+): Array<{ reason: string; count: number }> {
+  const counts = new Map<string, number>();
+  missedBlocks.forEach((b) => {
+    const reasons = getBlockMissReasons(b);
+    if (reasons.length === 0) {
+      counts.set('بدون توضیح', (counts.get('بدون توضیح') ?? 0) + 1);
+    } else {
+      reasons.forEach((reason) => {
+        counts.set(reason, (counts.get(reason) ?? 0) + 1);
+      });
+    }
+  });
+  return Array.from(counts.entries())
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count);
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDate }) => {
@@ -265,17 +286,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
     });
   }, [db.domains, rangeBlocks]);
 
-  // Miss Reasons Aggregation ("عدم تحقق برنامه")
-  const missReasonSummary = useMemo(() => {
-    const counts = new Map<string, number>();
-    missedBlocks.forEach((b) => {
-      const key = b.missReasonTag?.trim() || 'بدون توضیح';
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    });
-    return Array.from(counts.entries())
-      .map(([reason, count]) => ({ reason, count }))
-      .sort((a, b) => b.count - a.count);
-  }, [missedBlocks]);
+  // Miss Reasons Aggregation ("عدم تحقق برنامه") - supports multi-select missReasons & legacy single missReasonTag
+  const missReasonSummary = useMemo(
+    () => buildMissReasonSummary(missedBlocks),
+    [missedBlocks]
+  );
 
   // Success Duration Presets Breakdown (10..60+ min)
   const durationBucketStats = useMemo(() => {
@@ -687,7 +702,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                         <div
                           className="h-full rounded-full bg-rose-500/80 dark:bg-rose-400/80"
-                          style={{ width: `${pct}%` }}
+                          style={{ width: `${Math.min(100, pct)}%` }}
                         />
                       </div>
                     </div>
@@ -858,8 +873,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ db, onOpenMonitorForDa
                               </span>
                             ) : (
                               <span className="text-rose-700 dark:text-rose-300">
-                                {[b.missReasonTag, b.missReasonText].filter(Boolean).join(' — ') ||
-                                  'ثبت بدون توضیح'}
+                                {formatBlockMissReasonsDisplay(b) || 'ثبت بدون توضیح'}
                               </span>
                             )}
                           </td>

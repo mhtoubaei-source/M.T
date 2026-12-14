@@ -1,5 +1,6 @@
 import { createEmptyDatabase, createSampleDatabase, DEFAULT_DOMAINS } from '../data/mockData';
 import { computeDurationMinutes, isValidISODate } from '../utils/dateUtils';
+import { normalizeMissReasonsList } from '../utils/formatters';
 import {
   AccentChoice,
   AppDatabase,
@@ -469,6 +470,14 @@ export function sanitizeDatabaseDetailed(
         ? (outcomeVal as DailyBlock['outcome'])
         : undefined;
 
+      const rawMissReasons = Array.isArray(item.missReasons)
+        ? normalizeMissReasonsList(
+            item.missReasons.filter((r): r is string => typeof r === 'string')
+          )
+        : undefined;
+      const missReasons =
+        rawMissReasons && rawMissReasons.length > 0 ? rawMissReasons : undefined;
+
     blocks.push({
       id,
       date: validateAndCleanDateField(item.date, `برنامه «${title}»`, warnings),
@@ -488,6 +497,7 @@ export function sanitizeDatabaseDetailed(
       actualMinutes,
       focusScore,
       missReasonTag: cleanOptionalString(item.missReasonTag, 120),
+      ...(missReasons ? { missReasons } : {}),
       missReasonText: cleanOptionalString(item.missReasonText, 500),
       resolvedAt: cleanOptionalString(item.resolvedAt, 64),
       isDistinctive: Boolean(item.isDistinctive),

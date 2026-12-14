@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -35,7 +36,13 @@ import {
   timeToMinutes,
   validateTimeRange,
 } from '../utils/dateUtils';
-import { formatMinutesToPersian, generateId } from '../utils/formatters';
+import {
+  formatBlockMissReasonsDisplay,
+  formatMinutesToPersian,
+  generateId,
+  getBlockMissReasons,
+  normalizeMissReasonsList,
+} from '../utils/formatters';
 
 interface DailyPlannerBoardProps {
   domains: DomainCategory[];
@@ -99,8 +106,94 @@ export function buildSuccessBlockPayload(
     actualEndTime: block.endTime,
     actualMinutes: mins,
     focusScore: focus,
+    missReasons: undefined,
     missReasonTag: undefined,
     missReasonText: undefined,
+    replacementBlockId: undefined,
+    replacementTaskId: undefined,
+    resolvedAt: options?.resolvedAt ?? new Date().toISOString(),
+  };
+}
+
+export function resolveUnplannedTaskDefaults(
+  tasks: ReadonlyArray<TaskItem>,
+  taskId: string,
+  domains: ReadonlyArray<DomainCategory>
+): { linkedTaskId: string; title: string; domainId: string } {
+  const fallbackDomain = domains[0]?.id ?? 'work';
+  const found = tasks.find((t) => t.id === taskId);
+  if (!found) {
+    return {
+      linkedTaskId: '',
+      title: '',
+      domainId: fallbackDomain,
+    };
+  }
+  const domainExists = domains.some((d) => d.id === found.domainId);
+  return {
+    linkedTaskId: found.id,
+    title: found.title,
+    domainId: domainExists ? found.domainId : fallbackDomain,
+  };
+}
+
+export function buildUnplannedBlockPayload(params: {
+  date: string;
+  title: string;
+  domainId: string;
+  minutes: number;
+  focusScore: number;
+  linkedTaskId?: string;
+  startTime: string;
+  endTime: string;
+  resolvedAt?: string;
+  id?: string;
+}): DailyBlock {
+  const mins = Math.max(5, Math.round(Number(params.minutes) || 5));
+  const focus = Math.min(5, Math.max(1, Number(params.focusScore) || 4));
+  const cleanLinkedTaskId = params.linkedTaskId?.trim() || undefined;
+  return {
+    id: params.id ?? generateId('blk'),
+    date: params.date,
+    title: params.title.trim(),
+    domainId: params.domainId,
+    startTime: params.startTime,
+    endTime: params.endTime,
+    targetMinutes: mins,
+    isUnplanned: true,
+    linkedTaskId: cleanLinkedTaskId,
+    state: 'done',
+    outcome: 'done',
+    actualStartTime: params.startTime,
+    actualEndTime: params.endTime,
+    actualMinutes: mins,
+    focusScore: focus,
+    resolvedAt: params.resolvedAt ?? new Date().toISOString(),
+  };
+}
+
+export function buildMissedBlockPayload(
+  block: DailyBlock,
+  options?: {
+    reasons?: ReadonlyArray<string>;
+    text?: string;
+    resolvedAt?: string;
+  }
+): DailyBlock {
+  const cleanReasons = normalizeMissReasonsList(options?.reasons ?? []);
+  const cleanText = (options?.text ?? '').trim();
+  return {
+    ...block,
+    state: 'missed',
+    outcome: 'missed',
+    actualTitle: undefined,
+    actualStartTime: undefined,
+    actualEndTime: undefined,
+    actualMinutes: undefined,
+    focusScore: undefined,
+    missReasons: cleanReasons.length > 0 ? cleanReasons : undefined,
+    missReasonTag: cleanReasons.length === 1 ? cleanReasons[0] : undefined,
+    missReasonText: cleanText || undefined,
     replacementBlockId: undefined,
     replacementTaskId: undefined,
     resolvedAt: options?.resolvedAt ?? new Date().toISOString(),
@@ -217,8 +310,8 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [showNewDurationInput, setShowNewDurationInput] = useState(false);
   const [newDurationDraft, setNewDurationDraft] = useState('');
 
-  // Missed ("عدم تحقق برنامه") form state + custom reason adder
-  const [missTagInput, setMissTagInput] = useState<string>('');
+  // Missed ("عدم تحقق برنامه") form state + custom reason adder (multi-select)
+  const [missTagsInput, setMissTagsInput] = useState<string[]>([]);
   const [missTextInput, setMissTextInput] = useState<string>('');
   const [showNewReasonInput, setShowNewReasonInput] = useState(false);
   const [newReasonDraft, setNewReasonDraft] = useState('');
@@ -240,6 +333,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [formDate, setFormDate] = useState(selectedDate);
   const [formTitle, setFormTitle] = useState('');
   const [formDomainId, setFormDomainId] = useState(domains[0]?.id ?? 'academic');
+  const [formLinkedTaskId, setFormLinkedTaskId] = useState('');
   const [formStartTime, setFormStartTime] = useState('09:00');
   const [formEndTime, setFormEndTime] = useState('10:00');
   const [formTargetMinutes, setFormTargetMinutes] = useState(60);
@@ -249,15 +343,18 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   const [modalError, setModalError] = useState<string | null>(null);
   const flyingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deletingIdsRef = useRef<Set<string>>(new Set());
+  const submittingMissedIdsRef = useRef<Set<string>>(new Set());
   const successClickCtrlRef = useRef(createSuccessClickController());
 
   useEffect(() => {
     const clickCtrl = successClickCtrlRef.current;
+    const missedLock = submittingMissedIdsRef.current;
     return () => {
       if (flyingTimerRef.current) {
         clearTimeout(flyingTimerRef.current);
       }
       clickCtrl.clearAll();
+      missedLock.clear();
     };
   }, []);
 
@@ -290,6 +387,11 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     [domains]
   );
 
+  const taskMap = useMemo(
+    () => new Map(tasks.map((t) => [t.id, t])),
+    [tasks]
+  );
+
   const dayBlocks = useMemo(
     () =>
       blocks
@@ -306,6 +408,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setModalError(null);
     setShowAddModal(null);
     setEditingBlock(null);
+    setFormLinkedTaskId('');
   };
 
   const handleSafeDelete = (id: string) => {
@@ -320,6 +423,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     }
     successClickCtrlRef.current.cancelPendingSingleClick(id);
     successClickCtrlRef.current.clearSubmission(id);
+    submittingMissedIdsRef.current.delete(id);
     if (editingBlock?.id === id) {
       closeAddEditModal();
     }
@@ -371,11 +475,25 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     setModalError(null);
     setEditingBlock(null);
     setFormDate(selectedDate);
+    setFormLinkedTaskId('');
     setFormTitle('');
     setFormDomainId(domains[0]?.id ?? 'work');
     setFormUnplannedMinutes(30);
     setFormUnplannedFocus(4);
     setShowAddModal('unplanned');
+  };
+
+  const handleSelectUnplannedTask = (taskId: string) => {
+    if (!taskId) {
+      setFormLinkedTaskId('');
+      return;
+    }
+    const defaults = resolveUnplannedTaskDefaults(tasks, taskId, domains);
+    setFormLinkedTaskId(defaults.linkedTaskId);
+    if (defaults.linkedTaskId) {
+      setFormTitle(defaults.title);
+      setFormDomainId(defaults.domainId);
+    }
   };
 
   const handleTimeChange = (start: string, end: string) => {
@@ -478,23 +596,16 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       ? formDomainId
       : domains[0]?.id ?? 'work';
 
-    const item: DailyBlock = {
-      id: generateId('blk'),
+    const item = buildUnplannedBlockPayload({
       date: selectedDate,
       title: cleanTitle,
       domainId: resolvedDomainId,
+      minutes: mins,
+      focusScore: formUnplannedFocus,
+      linkedTaskId: formLinkedTaskId || undefined,
       startTime: startStr,
       endTime: endStr,
-      targetMinutes: mins,
-      isUnplanned: true,
-      state: 'done',
-      outcome: 'done',
-      actualStartTime: startStr,
-      actualEndTime: endStr,
-      actualMinutes: mins,
-      focusScore: formUnplannedFocus,
-      resolvedAt: new Date().toISOString(),
-    };
+    });
     onSaveBlock(item);
     closeAddEditModal();
   };
@@ -531,11 +642,19 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
   };
 
   const openLeftUnfulfilledForm = (block: DailyBlock) => {
-    setMissTagInput(block.missReasonTag ?? '');
+    setMissTagsInput(getBlockMissReasons(block));
     setMissTextInput(block.missReasonText ?? '');
     setShowNewReasonInput(false);
     setNewReasonDraft('');
     setActivePanel({ blockId: block.id, mode: 'missed' });
+  };
+
+  const toggleMissReasonTag = (tag: string) => {
+    setMissTagsInput((prev) =>
+      prev.includes(tag)
+        ? prev.filter((item) => item !== tag)
+        : normalizeMissReasonsList([...prev, tag])
+    );
   };
 
   const submitSuccessThrow = (
@@ -568,30 +687,28 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     }, 280);
   };
 
-  const submitUnfulfilledThrow = (block: DailyBlock, overrideTag?: string) => {
+  const submitUnfulfilledThrow = (block: DailyBlock, overrideReasons?: ReadonlyArray<string>) => {
     if (flyingCard?.id === block.id) return;
-    const effectiveTag = overrideTag !== undefined ? overrideTag : missTagInput;
+    if (submittingMissedIdsRef.current.has(block.id)) return;
+    submittingMissedIdsRef.current.add(block.id);
+    const effectiveReasons =
+      overrideReasons !== undefined
+        ? normalizeMissReasonsList(overrideReasons)
+        : normalizeMissReasonsList(missTagsInput);
+    const effectiveText = missTextInput;
     setActivePanel(null);
     setFlyingCard({ id: block.id, direction: 'left' });
 
     if (flyingTimerRef.current) clearTimeout(flyingTimerRef.current);
     flyingTimerRef.current = setTimeout(() => {
       flyingTimerRef.current = null;
-      onSaveBlock({
-        ...block,
-        state: 'missed',
-        outcome: 'missed',
-        actualTitle: undefined,
-        actualStartTime: undefined,
-        actualEndTime: undefined,
-        actualMinutes: undefined,
-        focusScore: undefined,
-        missReasonTag: effectiveTag || undefined,
-        missReasonText: missTextInput.trim() || undefined,
-        replacementBlockId: undefined,
-        replacementTaskId: undefined,
-        resolvedAt: new Date().toISOString(),
-      });
+      submittingMissedIdsRef.current.delete(block.id);
+      onSaveBlock(
+        buildMissedBlockPayload(block, {
+          reasons: effectiveReasons,
+          text: effectiveText,
+        })
+      );
       setFlyingCard(null);
       setLastThrown({ id: block.id, title: block.title, direction: 'left' });
     }, 280);
@@ -610,13 +727,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
     const cleaned = newReasonDraft.trim();
     if (!cleaned) return;
     onAddCustomMissReason(cleaned);
-    setMissTagInput(cleaned);
+    setMissTagsInput((prev) => normalizeMissReasonsList([...prev, cleaned]));
     setNewReasonDraft('');
     setShowNewReasonInput(false);
   };
 
   const handleUndoBlock = (block: DailyBlock) => {
     successClickCtrlRef.current.clearSubmission(block.id);
+    submittingMissedIdsRef.current.delete(block.id);
     onSaveBlock({
       ...block,
       state: 'pending',
@@ -626,6 +744,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
       actualEndTime: undefined,
       actualMinutes: undefined,
       focusScore: undefined,
+      missReasons: undefined,
       missReasonTag: undefined,
       missReasonText: undefined,
       replacementBlockId: undefined,
@@ -1012,6 +1131,32 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
             </form>
           ) : (
             <form onSubmit={handleSaveUnplanned} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="unplanned-linked-task"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  اتصال به تسک / هدف (اختیاری)
+                </label>
+                <select
+                  id="unplanned-linked-task"
+                  value={formLinkedTaskId}
+                  onChange={(e) => handleSelectUnplannedTask(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[var(--app-accent)] focus:outline-none dark:border-[#334155] dark:bg-[#0F172A] dark:text-white"
+                >
+                  <option value="">بدون اتصال به تسک</option>
+                  {tasks.map((task) => {
+                    const domainName = domainMap.get(task.domainId);
+                    return (
+                      <option key={task.id} value={task.id}>
+                        {task.title}
+                        {domainName ? ` (${domainName})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
               <div className="md:col-span-2">
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   عنوان فعالیت خارج از برنامه *
@@ -1192,13 +1337,44 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       <span className="tabular-nums">
                         زمان هدف: {block.targetMinutes.toLocaleString('fa-IR')} دقیقه
                       </span>
+                      {block.linkedTaskId && taskMap.has(block.linkedTaskId) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">
+                            تسک: {taskMap.get(block.linkedTaskId)?.title}
+                          </span>
+                        </>
+                      )}
                     </div>
-                    {(block.missReasonTag || block.missReasonText) && (
-                      <p className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-300">
-                        دلیل ثبت‌شده:{' '}
-                        {[block.missReasonTag, block.missReasonText].filter(Boolean).join(' — ')}
-                      </p>
-                    )}
+                    {(() => {
+                      const blockReasons = getBlockMissReasons(block);
+                      const hasText = Boolean(block.missReasonText?.trim());
+                      if (blockReasons.length === 0 && !hasText) return null;
+                      return (
+                        <div className="mt-2 space-y-1.5">
+                          {blockReasons.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {blockReasons.map((reason) => (
+                                <span
+                                  key={reason}
+                                  className="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
+                                >
+                                  {reason}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {hasText && (
+                            <p
+                              className="text-xs font-medium text-rose-700 dark:text-rose-300"
+                              title={formatBlockMissReasonsDisplay(block)}
+                            >
+                              توضیح: {block.missReasonText}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                       <button
                         type="button"
@@ -1426,6 +1602,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>{domainMap.get(block.domainId) ?? 'سایر'}</span>
+                            {block.linkedTaskId && taskMap.has(block.linkedTaskId) && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
+                                  تسک: {taskMap.get(block.linkedTaskId)?.title}
+                                </span>
+                              </>
+                            )}
                           </div>
 
                           {block.deliverableNote && (
@@ -1674,7 +1858,7 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                       </div>
                     )}
 
-                    {/* INLINE FORM FOR LEFT OPTION: عدم تحقق برنامه (Optional Reason + Add New Suggestion + Double-Click Quick Submit + Keep Submit/Cancel Buttons) */}
+                    {/* INLINE FORM FOR LEFT OPTION: عدم تحقق برنامه (Multi-Select Reasons + Custom Add + Optional Note + Submit/Cancel) */}
                     {isMissedFormOpen && (
                       <div
                         dir="rtl"
@@ -1683,29 +1867,30 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                              ثبت دلیل عدم تحقق در این بازه (اختیاری)
+                              ثبت دلایل عدم تحقق در این بازه (اختیاری — چندانتخابی)
                             </span>
                             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                              تک‌کلیک: انتخاب · دوبار کلیک: ثبت فوری
+                              کلیک برای انتخاب یا لغو هم‌زمان چند دلیل
                             </span>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
                             {allMissReasonOptions.map(({ tag, isCustom }) => {
-                              const selected = missTagInput === tag;
+                              const selected = missTagsInput.includes(tag);
                               return (
                                 <button
                                   key={tag}
                                   type="button"
-                                  onClick={() => setMissTagInput(selected ? '' : tag)}
-                                  onDoubleClick={() => submitUnfulfilledThrow(block, tag)}
-                                  title="تک‌کلیک: انتخاب علت | دوبار کلیک: ثبت فوری عدم تحقق برنامه"
+                                  aria-pressed={selected}
+                                  onClick={() => toggleMissReasonTag(tag)}
+                                  title="کلیک برای انتخاب یا لغو انتخاب دلیل"
                                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                     selected
                                       ? 'border-rose-600 bg-rose-600 text-white'
                                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0F172A] dark:text-slate-200'
                                   }`}
                                 >
+                                  {selected && <Check className="h-3 w-3 shrink-0" />}
                                   <span>{tag}</span>
                                   {isCustom && (
                                     <span
@@ -1713,11 +1898,17 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                                       tabIndex={0}
                                       onClick={(e) => {
                                         e.stopPropagation();
+                                        setMissTagsInput((prev) =>
+                                          prev.filter((item) => item !== tag)
+                                        );
                                         onRemoveCustomMissReason(tag);
                                       }}
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter' || e.key === ' ') {
                                           e.stopPropagation();
+                                          setMissTagsInput((prev) =>
+                                            prev.filter((item) => item !== tag)
+                                          );
                                           onRemoveCustomMissReason(tag);
                                         }
                                       }}
@@ -1777,6 +1968,36 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                               </div>
                             )}
                           </div>
+
+                          {missTagsInput.length > 0 ? (
+                            <div className="rounded-lg border border-rose-200/80 bg-white/80 px-3 py-2 dark:border-rose-900/40 dark:bg-slate-900/70">
+                              <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                دلایل انتخاب‌شده ({missTagsInput.length.toLocaleString('fa-IR')} مورد):
+                              </span>
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {missTagsInput.map((reason) => (
+                                  <span
+                                    key={reason}
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                                  >
+                                    <span>{reason}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleMissReasonTag(reason)}
+                                      className="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200"
+                                      aria-label={`حذف ${reason}`}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              می‌توانید بدون انتخاب دلیل نیز این مورد را ثبت کنید.
+                            </p>
+                          )}
 
                           <input
                             type="text"
@@ -1897,6 +2118,14 @@ export const DailyPlannerBoard: React.FC<DailyPlannerBoardProps> = ({
                           <span aria-hidden="true">·</span>
                           <span className="font-medium text-amber-700 dark:text-amber-400">
                             خارج از برنامه
+                          </span>
+                        </>
+                      )}
+                      {block.linkedTaskId && taskMap.has(block.linkedTaskId) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">
+                            تسک: {taskMap.get(block.linkedTaskId)?.title}
                           </span>
                         </>
                       )}

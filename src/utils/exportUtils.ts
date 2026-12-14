@@ -1,6 +1,7 @@
 import { sanitizeDatabase } from '../storage/db';
 import { AppDatabase } from '../types';
 import { formatJalaliDate, getTodayISO } from './dateUtils';
+import { getBlockMissReasons } from './formatters';
 import { computeTaskProgressAnalytics } from './taskProgressAnalytics';
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -41,7 +42,7 @@ export function exportDatabaseJSON(db: AppDatabase): void {
   triggerDownload(blob, `nazmyar-backup-${getTodayISO()}.json`);
 }
 
-export function exportBlocksCSV(db: AppDatabase): void {
+export function buildBlocksCSV(db: AppDatabase): string {
   const domainMap = new Map(db.domains.map((d) => [d.id, d.name]));
   const headers = [
     'تاریخ میلادی',
@@ -74,10 +75,14 @@ export function exportBlocksCSV(db: AppDatabase): void {
       : 'در انتظار',
     b.focusScore ?? '',
     b.isUnplanned ? 'بله' : 'خیر',
-    b.missReasonTag ?? '',
+    getBlockMissReasons(b).join('، '),
     b.missReasonText ?? '',
   ]);
-  const csv = toCsvWithBom(headers, rows);
+  return toCsvWithBom(headers, rows);
+}
+
+export function exportBlocksCSV(db: AppDatabase): void {
+  const csv = buildBlocksCSV(db);
   triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `nazmyar-blocks-${getTodayISO()}.csv`);
 }
 

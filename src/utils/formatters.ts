@@ -37,3 +37,44 @@ export function formatPercent(part: number, total: number): string {
 export function generateId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
+
+export function normalizeMissReasonsList(reasons: ReadonlyArray<string>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of reasons) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().slice(0, 120);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+export function getBlockMissReasons(block: {
+  missReasons?: ReadonlyArray<string>;
+  missReasonTag?: string;
+}): string[] {
+  const fromArray = Array.isArray(block.missReasons)
+    ? normalizeMissReasonsList(block.missReasons)
+    : [];
+  if (fromArray.length > 0) {
+    return fromArray;
+  }
+  if (typeof block.missReasonTag === 'string' && block.missReasonTag.trim()) {
+    return [block.missReasonTag.trim()];
+  }
+  return [];
+}
+
+export function formatBlockMissReasonsDisplay(block: {
+  missReasons?: ReadonlyArray<string>;
+  missReasonTag?: string;
+  missReasonText?: string;
+}): string {
+  const reasons = getBlockMissReasons(block);
+  const reasonsPart = reasons.join('، ');
+  const textPart = typeof block.missReasonText === 'string' ? block.missReasonText.trim() : '';
+  return [reasonsPart, textPart].filter(Boolean).join(' — ');
+}
+

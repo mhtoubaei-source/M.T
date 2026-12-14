@@ -112,6 +112,7 @@ export interface DailyBlock {
   actualMinutes?: number;
   focusScore?: number; // 1 to 5
   missReasonTag?: string;
+  missReasons?: string[];
   missReasonText?: string;
   resolvedAt?: string;
   isDistinctive?: boolean;
