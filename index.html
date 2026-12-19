@@ -22,6 +22,33 @@
     <meta name="apple-mobile-web-app-title" content="نظم‌یار" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      (function () {
+        try {
+          var isDark = false;
+          var rawSettings = window.localStorage.getItem('nazmyar_settings_v1');
+          if (rawSettings) {
+            var parsed = JSON.parse(rawSettings);
+            isDark = parsed && parsed.theme === 'dark';
+          } else {
+            var rawSymbiote = window.localStorage.getItem('symbiote_theme_mode');
+            isDark = rawSymbiote === 'dark';
+          }
+          var root = document.documentElement;
+          if (isDark) {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', isDark ? '#0F172A' : '#6d28d9');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F8FAFC] text-[#0F172A] antialiased dark:bg-[#0F172A] dark:text-[#F1F5F9]">
     <div id="root"></div>

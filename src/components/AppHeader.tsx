@@ -8,13 +8,12 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LucideIcon,
-  Moon,
   Settings,
   Sparkles,
-  Sun,
   Wallet,
   X,
 } from 'lucide-react';
+import { SymbioteThemeToggle } from '../features/symbiote-theme';
 import { DeviceProfile } from '../hooks/useDeviceProfile';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { NavTab } from '../types';
@@ -120,18 +119,7 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label="تغییر حالت تاریک و روشن"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F1F5F9] text-[#475569] transition-colors duration-150 hover:text-[#0F172A] dark:bg-[#1A2436] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
-              >
-                {theme === 'light' ? (
-                  <Moon className="h-[18px] w-[18px]" />
-                ) : (
-                  <Sun className="h-[18px] w-[18px]" />
-                )}
-              </button>
+              <SymbioteThemeToggle theme={theme} onToggle={onToggleTheme} />
             </div>
           </div>
 

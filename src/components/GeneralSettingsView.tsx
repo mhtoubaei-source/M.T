@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { getElementOrigin, useOptionalSymbioteTheme } from '../features/symbiote-theme';
 import {
   BarChart3,
   CalendarDays,
@@ -80,6 +81,8 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
   onRestoreSampleData,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const symbiote = useOptionalSymbioteTheme();
+  const activeThemeDisplay = symbiote ? symbiote.targetTheme : settings.theme;
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -313,9 +316,16 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => onUpdateSettings({ ...settings, theme: 'light' })}
+                    onClick={(e) => {
+                      const origin = getElementOrigin(e.currentTarget);
+                      if (symbiote) {
+                        symbiote.setTheme('light', origin);
+                      } else {
+                        onUpdateSettings({ ...settings, theme: 'light' });
+                      }
+                    }}
                     className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
-                      settings.theme === 'light'
+                      activeThemeDisplay === 'light'
                         ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
@@ -324,9 +334,16 @@ export const GeneralSettingsView: React.FC<GeneralSettingsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateSettings({ ...settings, theme: 'dark' })}
+                    onClick={(e) => {
+                      const origin = getElementOrigin(e.currentTarget);
+                      if (symbiote) {
+                        symbiote.setTheme('dark', origin);
+                      } else {
+                        onUpdateSettings({ ...settings, theme: 'dark' });
+                      }
+                    }}
                     className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
-                      settings.theme === 'dark'
+                      activeThemeDisplay === 'dark'
                         ? 'border-[var(--app-active-icon-color)] bg-[color-mix(in_srgb,var(--app-active-icon-color)_12%,transparent)] font-bold text-slate-900 dark:text-white'
                         : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}

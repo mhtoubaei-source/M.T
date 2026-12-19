@@ -1,0 +1,166 @@
+/* Scoped styles for the standalone Symbiote / Venom theme transition module.
+ * All selectors are prefixed with .symbiote- to avoid any collision with app CSS.
+ */
+
+.symbiote-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+  will-change: opacity;
+  contain: strict;
+}
+
+.symbiote-overlay[data-active='true'] {
+  display: block;
+}
+
+.symbiote-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Independent Symbiote Theme Toggle Button */
+.symbiote-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: radial-gradient(circle at 32% 28%, #f8fafc 0%, #e2e8f0 100%);
+  color: #0f172a;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    background 260ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.symbiote-toggle-btn:hover {
+  transform: scale(1.06);
+  border-color: rgba(15, 23, 42, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 4px 14px rgba(15, 23, 42, 0.16);
+}
+
+.symbiote-toggle-btn:active {
+  transform: scale(0.94);
+}
+
+.symbiote-toggle-btn:focus-visible {
+  outline: 2px solid var(--app-accent, #6d28d9);
+  outline-offset: 2px;
+}
+
+/* Dark theme appearance of the button itself */
+.symbiote-toggle-btn[data-theme='dark'] {
+  border-color: rgba(148, 163, 184, 0.34);
+  background: radial-gradient(circle at 30% 25%, #1e293b 0%, #090d16 74%, #020617 100%);
+  color: #f1f5f9;
+  box-shadow:
+    inset 0 1px 1px rgba(226, 232, 240, 0.22),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.72),
+    0 3px 12px rgba(0, 0, 0, 0.42);
+}
+
+.symbiote-toggle-btn[data-theme='dark']:hover {
+  border-color: rgba(226, 232, 240, 0.56);
+  box-shadow:
+    inset 0 1px 1px rgba(248, 250, 252, 0.32),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.78),
+    0 4px 16px rgba(15, 23, 42, 0.65);
+}
+
+/* Subtle organic liquid sheen ring inside the toggle button */
+.symbiote-toggle-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg,
+    rgba(15, 23, 42, 0.28) 55deg,
+    transparent 120deg,
+    rgba(15, 23, 42, 0.16) 210deg,
+    transparent 300deg
+  );
+  transform: scale(0.86) rotate(0deg);
+  transition:
+    opacity 220ms ease,
+    transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.symbiote-toggle-btn[data-theme='dark'] .symbiote-toggle-ring {
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg,
+    rgba(226, 232, 240, 0.24) 55deg,
+    transparent 120deg,
+    rgba(148, 163, 184, 0.18) 210deg,
+    transparent 300deg
+  );
+}
+
+.symbiote-toggle-btn:hover .symbiote-toggle-ring,
+.symbiote-toggle-btn[data-animating='true'] .symbiote-toggle-ring {
+  opacity: 1;
+  transform: scale(1) rotate(90deg);
+}
+
+/* Icon wrapper with crisp morph */
+.symbiote-toggle-icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.symbiote-toggle-btn[data-theme='dark'] .symbiote-toggle-icon {
+  transform: rotate(180deg);
+}
+
+/* Touch target comfort on mobile devices */
+@media (max-width: 640px) {
+  .symbiote-toggle-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .symbiote-toggle-btn,
+  .symbiote-toggle-ring,
+  .symbiote-toggle-icon {
+    transition: none !important;
+  }
+
+  .symbiote-toggle-btn:hover,
+  .symbiote-toggle-btn:active {
+    transform: none;
+  }
+}

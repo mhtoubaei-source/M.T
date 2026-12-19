@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import './features/symbiote-theme/symbiote.css';
 import {
   checkForSWUpdate,
   handleVitePreloadError,

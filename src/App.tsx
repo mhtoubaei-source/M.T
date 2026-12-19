@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AppHeader } from './components/AppHeader';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { OverviewDashboard } from './components/OverviewDashboard';
+import { SymbioteThemeProvider, SymbioteThemeMode } from './features/symbiote-theme';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import {
@@ -229,14 +230,9 @@ export default function App() {
     document.head.appendChild(link);
   }, [settings.fontFamily, isOnline]);
 
-  // Apply & persist AppSettings (theme, font, size, density, accent)
+  // Apply & persist AppSettings (font, size, density, accent; theme class is managed by SymbioteThemeProvider)
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
 
     const accentEntry = ACCENT_MAP[settings.accent] ?? ACCENT_MAP.violet;
     root.style.setProperty('--app-font-family', FONT_MAP[settings.fontFamily]);
@@ -601,6 +597,10 @@ export default function App() {
     }));
   }, []);
 
+  const handleSymbioteThemeCommit = useCallback((nextTheme: SymbioteThemeMode) => {
+    setSettings((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
+  }, []);
+
   const handleToggleTheme = useCallback(() => {
     setSettings((prev) => ({
       ...prev,
@@ -613,11 +613,12 @@ export default function App() {
   const showDesktopSidebar = deviceProfile.effectiveLayout === 'wide';
 
   return (
-    <div
-      className={`min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0F172A] dark:text-[#F1F5F9] flex flex-col ${
-        showDesktopSidebar ? 'lg:flex-row' : ''
-      }`}
-    >
+    <SymbioteThemeProvider theme={settings.theme} onThemeCommit={handleSymbioteThemeCommit}>
+      <div
+        className={`min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0F172A] dark:text-[#F1F5F9] flex flex-col ${
+          showDesktopSidebar ? 'lg:flex-row' : ''
+        }`}
+      >
       <AppHeader
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -805,6 +806,7 @@ export default function App() {
           )}
         </div>
       </main>
-    </div>
+      </div>
+    </SymbioteThemeProvider>
   );
 }
